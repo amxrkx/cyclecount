@@ -73,7 +73,7 @@
                             <h1 class="text-lg sm:text-xl font-bold text-slate-900 leading-tight">CYCLE COUNT</h1>
                             <p class="text-xs text-slate-500">รองรับไฟล์ Excel Lots ขนาดใหญ่ • สแกน Location → Barcode (FEFO)</p>
                         </div>
-                        <span id="syncStatusBadge" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200 ml-1" title="สถานะการซิงก์ข้อมูลแบบเรียลไทม์">
+                        <span id="syncStatusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200 ml-1" title="สถานะการซิงก์ข้อมูลแบบเรียลไทม์">
                             <span id="syncStatusDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
                             <span id="syncStatusText">กำลังเชื่อมต่อ...</span>
                         </span>
@@ -635,6 +635,9 @@
         // Cloud Real-time Sync State
         let cloudSyncEnabled = false;
         let cloudPushHandler = null;
+        const pendingCounts = []; // scans made before the cloud is ready
+        let cloudPushItemCountHandler = (...args) => { pendingCounts.push(args); return Promise.resolve(); };
+        let cloudResetCountsHandler = null;
         let cloudUserId = null;
         let currentCounterName = '';
 
@@ -713,6 +716,7 @@
             const clean = normalizeCode(name);
             if (!clean) return false;
             currentCounterName = clean;
+            try { localStorage.setItem('cycle_count_name', clean); } catch (e) {}
             if (elHeaderCounterName) elHeaderCounterName.textContent = `ผู้นับ: ${currentCounterName}`;
             if (elCounterNameModal) {
                 elCounterNameModal.classList.add('hidden');
@@ -733,15 +737,15 @@
             if (!elSyncStatusBadge) return;
             const styles = {
                 online: {
-                    badge: 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 ml-1',
+                    badge: 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 ml-1',
                     dot: 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse'
                 },
                 syncing: {
-                    badge: 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 ml-1',
+                    badge: 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 ml-1',
                     dot: 'w-2 h-2 rounded-full bg-blue-500 animate-ping'
                 },
                 offline: {
-                    badge: 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200 ml-1',
+                    badge: 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200 ml-1',
                     dot: 'w-2 h-2 rounded-full bg-slate-400'
                 }
             };
@@ -791,6 +795,15 @@
             saveDataDebounced();
         }
 
+        function pushDataset(newRound) {
+            if (!cloudSyncEnabled) { showToast('ยังไม่เชื่อมต่อคลาวด์ ข้อมูลนี้อยู่เฉพาะเครื่องนี้', 'error'); return; }
+            cloudPushHandler(items.slice(), newRound).catch(err => {
+                console.warn(err);
+                setSyncStatus('offline', 'อัปโหลดไม่สำเร็จ');
+                showToast('อัปโหลดไม่สำเร็จ ทีมยังไม่เห็นข้อมูลชุดนี้', 'error');
+            });
+        }
+
         function saveDataDebounced() {
             clearTimeout(saveTimer);
             saveTimer = setTimeout(async () => {
@@ -800,14 +813,6 @@
                     tx.objectStore(STORE_NAME).put(items, 'items');
                 } catch (err) {
                     console.warn('IndexedDB save failed:', err);
-                }
-                // ส่งข้อมูลขึ้นคลาวด์ให้ทุกคนเห็นพร้อมกัน
-                if (cloudSyncEnabled && typeof cloudPushHandler === 'function') {
-                    try {
-                        await cloudPushHandler(items);
-                    } catch (err) {
-                        console.warn('Cloud sync push failed:', err);
-                    }
                 }
             }, 350);
         }
@@ -902,7 +907,13 @@
 
         function getExpBadge(exp, expInDays) {
             if (!exp || exp === '-') return `<span class="text-xs text-slate-400">ไม่ระบุ EXP</span>`;
-            const days = expInDays !== '' && expInDays !== null && expInDays !== undefined ? Number(expInDays) : NaN;
+            let days = expInDays !== '' && expInDays !== null && expInDays !== undefined ? Number(expInDays) : NaN;
+            const iso = parseDateToSortable(exp);
+            if (iso !== '9999-12-31') {
+                const [y, m, d] = iso.split('-').map(Number);
+                const now = new Date();
+                days = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+            }
             if (!isNaN(days)) {
                 if (days <= 0) {
                     return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700"><i class="fa-solid fa-triangle-exclamation"></i>${escapeHtml(exp)} (หมดอายุแล้ว)</span>`;
@@ -1180,13 +1191,13 @@
             elScanLocationInput.focus();
         }
 
-        function incrementLotItem(it) {
+        function incrementLotItem(it, qtyOverride, noteOverride) {
             if (!currentCounterName) {
                 openCounterNameModal();
                 return;
             }
-            const addQty = Math.max(1, parseInt(elScanQtyInput.value, 10) || 1);
-            const noteText = normalizeCode(elScanNoteInput.value);
+            const addQty = qtyOverride || Math.max(1, parseInt(elScanQtyInput.value, 10) || 1);
+            const noteText = noteOverride !== undefined ? noteOverride : normalizeCode(elScanNoteInput.value);
             it.countedQty = (Number(it.countedQty) || 0) + addQty;
             it.isCounted = true;
             it.lastCountedBy = currentCounterName;
@@ -1196,7 +1207,10 @@
                 it.note = existing ? `${existing} | ${noteText}` : noteText;
             }
             lastScannedId = it.id;
-            saveDataDebounced();
+            saveDataDebounced(false);
+            if (typeof cloudPushItemCountHandler === 'function') {
+                cloudPushItemCountHandler(it.id, addQty, currentCounterName, noteText).catch(err => console.warn('Item count sync failed:', err));
+            }
             playBeep('success');
             showToast(`+${addQty} ${it.name} [Lot: ${it.lot}] โดย ${currentCounterName}${noteText ? ' • บันทึก Note แล้ว' : ''}`, 'success');
             elScanBarcodeInput.value = '';
@@ -1206,6 +1220,43 @@
             elScanBarcodeInput.focus();
             updateStatsAndLocations();
             renderScanLocationItems();
+        }
+
+        function decrementLotItem(id) {
+            const it = items.find(i => String(i.id) === id);
+            if (!it || !currentCounterName) return;
+            const n = Math.min(Number(it.countedQty) || 0, syncScanQtyUI(elScanQtyInput.value));
+            if (n <= 0 || !confirm(`ลดยอด ${it.name} [Lot: ${it.lot}] ลง ${n} ?`)) return;
+            it.countedQty -= n;
+            it.isCounted = it.countedQty > 0;
+            it.lastCountedBy = currentCounterName;
+            it.lastCountedAt = new Date().toISOString();
+            saveDataDebounced();
+            cloudPushItemCountHandler(it.id, -n, currentCounterName, '', it.isCounted).catch(console.warn);
+            syncScanQtyUI(1);
+            updateStatsAndLocations();
+            renderScanLocationItems();
+            showToast(`ลดยอด -${n} [Lot: ${it.lot}]`, 'info');
+        }
+        document.getElementById('locationItemsList').addEventListener('click', e => {
+            const b = e.target.closest('[data-minus]');
+            if (b) decrementLotItem(b.dataset.minus);
+        });
+
+        // แบ่งจำนวนที่สแกนลง Lot ตาม FEFO ข้าม Lot ที่นับครบแล้ว ส่วนเกินลง Lot สุดท้าย
+        function allocateFefo(sorted, qty) {
+            const plan = [];
+            let left = qty;
+            for (const it of sorted) {
+                const n = Math.min(left, Math.max(0, Number(it.qty) - (Number(it.countedQty) || 0)));
+                if (n > 0) { plan.push([it, n]); left -= n; }
+            }
+            if (left > 0) {
+                const last = sorted[sorted.length - 1];
+                const hit = plan.find(p => p[0] === last);
+                if (hit) hit[1] += left; else plan.push([last, left]);
+            }
+            return plan;
         }
 
         function handleBarcodeScan(codeRaw) {
@@ -1229,14 +1280,13 @@
                 return;
             }
 
-            if (matches.length === 1) {
-                incrementLotItem(matches[0]);
-            } else {
-                // หากมีหลาย Lot ใน Location เดียวกัน ให้เลือก Lot ที่ EXP ใกล้ที่สุดก่อน (FEFO) แล้วนับทันทีโดยไม่ถาม
-                const sorted = [...matches].sort((a, b) => {
-                    return parseDateToSortable(a.exp).localeCompare(parseDateToSortable(b.exp));
-                });
-                incrementLotItem(sorted[0]);
+            if (!currentCounterName) { openCounterNameModal(); return; }
+            const sorted = [...matches].sort((x, y) => parseDateToSortable(x.exp).localeCompare(parseDateToSortable(y.exp)));
+            const note = normalizeCode(elScanNoteInput.value);
+            const plan = allocateFefo(sorted, syncScanQtyUI(elScanQtyInput.value));
+            plan.forEach(([it, n], idx) => incrementLotItem(it, n, idx === 0 ? note : ''));
+            if (matches.reduce((s, i) => s + Number(i.countedQty) - Number(i.qty), 0) > 0) {
+                showToast('ยอดนับเกินยอดในระบบ', 'error');
             }
         }
 
@@ -1299,6 +1349,7 @@
                                 <div class="text-[10px] font-medium text-slate-500">นับได้รวม</div>
                                 <div class="text-lg font-bold ${it.isCounted ? 'text-emerald-700' : 'text-slate-700'} leading-tight">${Number(it.countedQty).toLocaleString('th-TH')}</div>
                             </div>
+                            <button type="button" data-minus="${escapeHtml(it.id)}" ${Number(it.countedQty) > 0 ? '' : 'disabled'} title="ลดยอดตามจำนวนในช่องจำนวน" class="px-3 py-2 rounded-xl text-sm font-bold border border-rose-200 bg-rose-50 text-rose-700 disabled:opacity-40">ลด</button>
                         </div>
                     </div>
                 `;
@@ -1420,10 +1471,13 @@
             elCameraModal.classList.add('flex');
 
             html5QrCode = new Html5Qrcode('cameraReader');
+            let handled = false;
             html5QrCode.start(
                 { facingMode: 'environment' },
                 { fps: 10, qrbox: { width: 240, height: 140 } },
                 (decodedText) => {
+                    if (handled) return;
+                    handled = true;
                     closeCameraScanner();
                     if (currentCameraTarget === 'location') selectLocation(decodedText);
                     else handleBarcodeScan(decodedText);
@@ -1597,6 +1651,7 @@
                 showToast(`นำเข้าสำเร็จ: เพิ่มใหม่ ${added.toLocaleString('th-TH')}, อัปเดต ${updated.toLocaleString('th-TH')}`, 'success');
             }
             saveDataDebounced();
+            pushDataset(mode === 'replace');
             updateStatsAndLocations();
             applyFilterAndRender(true);
             closeImportModal();
@@ -1703,6 +1758,7 @@
             elResetModal.classList.remove('flex');
         });
         document.getElementById('btnResetZero').addEventListener('click', () => {
+            if (!confirm('ล้างยอดนับและหมายเหตุของทุกคนในทีม ยืนยันหรือไม่?')) return;
             items.forEach(i => {
                 i.countedQty = 0;
                 i.isCounted = false;
@@ -1711,7 +1767,10 @@
                 i.note = '';
             });
             lastScannedId = null;
-            saveDataDebounced();
+            saveDataDebounced(false);
+            if (cloudSyncEnabled && typeof cloudResetCountsHandler === 'function') {
+                cloudResetCountsHandler().catch(err => console.warn('Reset counts sync failed:', err));
+            }
             updateStatsAndLocations();
             applyFilterAndRender(false);
             if (!elViewScan.classList.contains('hidden')) renderScanLocationItems();
@@ -1720,9 +1779,11 @@
             showToast('รีเซ็ตยอดนับได้และหมายเหตุทั้งหมดแล้ว', 'info');
         });
         document.getElementById('btnResetSample').addEventListener('click', () => {
+            if (!confirm('ข้อมูลของทุกคนในทีมจะถูกแทนด้วยข้อมูลตัวอย่าง ยืนยันหรือไม่?')) return;
             items = SAMPLE_DATA.map(i => ({ ...i }));
             resetActiveLocation();
             saveDataDebounced();
+            pushDataset(true);
             updateStatsAndLocations();
             applyFilterAndRender(true);
             elResetModal.classList.add('hidden');
@@ -1832,30 +1893,38 @@
             await loadData();
             updateStatsAndLocations();
             applyFilterAndRender(true);
+            let saved = '';
+            try { saved = localStorage.getItem('cycle_count_name') || ''; } catch (e) {}
             openCounterNameModal();
+            elCounterNameInput.value = saved;
         })();
 
         // Expose bridge for Real-time Cloud Sync module
         window.__CycleCountApp = {
             getItems: () => items,
-            applyRemoteItems: (remoteItems) => {
-                if (!Array.isArray(remoteItems)) return;
-                items = remoteItems;
-                updateStatsAndLocations();
-                if (!elViewScan.classList.contains('hidden')) {
-                    renderScanLocationItems();
-                } else {
-                    applyFilterAndRender(false);
+            applyRemoteState: (baseItems, counts) => {
+                if (Array.isArray(baseItems)) items = baseItems;
+                if (counts) {
+                    items.forEach(i => {
+                        const c = counts.get(i.id) || {};
+                        i.countedQty = Number(c.countedQty) || 0;
+                        i.isCounted = Boolean(c.isCounted);
+                        i.lastCountedBy = c.lastCountedBy || '';
+                        i.lastCountedAt = c.lastCountedAt || '';
+                        i.note = [c.note, ...(c.notes || [])].filter(Boolean).join(' | ');
+                    });
                 }
-                // Cache locally in IndexedDB as well
-                openDB().then(db => {
-                    const tx = db.transaction(STORE_NAME, 'readwrite');
-                    tx.objectStore(STORE_NAME).put(items, 'items');
-                }).catch(() => {});
+                updateStatsAndLocations();
+                if (!elViewScan.classList.contains('hidden')) renderScanLocationItems();
+                else applyFilterAndRender(false);
+                saveDataDebounced(false);
             },
-            enableCloudSync: (pushFn, uid) => {
+            enableCloudSync: (handlers, uid) => {
                 cloudSyncEnabled = true;
-                cloudPushHandler = pushFn;
+                cloudPushHandler = handlers.pushFull;
+                cloudPushItemCountHandler = handlers.pushItemCount;
+                pendingCounts.splice(0).forEach(a => cloudPushItemCountHandler(...a).catch(console.warn));
+                cloudResetCountsHandler = handlers.resetCounts;
                 cloudUserId = uid;
                 setSyncStatus('online', 'ซิงก์เรียลไทม์พร้อมใช้งาน');
                 if (elUserIdDisplay && uid) {
@@ -1867,11 +1936,11 @@
         };
     </script>
 
-    <!-- Real-time Multi-user Sync (Firebase Firestore) -->
+    <!-- Real-time Multi-user Sync (Firebase Firestore - Delta Sync) -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, increment, arrayUnion } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // วางค่า firebaseConfig จาก Firebase Console ตรงนี้เพื่อใช้งานพร้อมกันบน GitHub Pages
         const MANUAL_FIREBASE_CONFIG = {
@@ -1885,97 +1954,91 @@
             measurementId: "G-F0XC5YVWD9"
         };
 
+        const CHUNK_SIZE = 500;
+
         (async function initCloudSync() {
-            const appBridge = window.__CycleCountApp;
-            if (!appBridge) return;
-
-            const hasEnvConfig = typeof __firebase_config !== 'undefined' && __firebase_config;
-            const firebaseConfig = hasEnvConfig ? JSON.parse(__firebase_config) : MANUAL_FIREBASE_CONFIG;
-
-            if (!firebaseConfig) {
-                appBridge.setSyncStatus('offline', 'โหมดออฟไลน์ (ยังไม่ได้ใส่ Firebase Config)');
-                return;
-            }
-
+            const bridge = window.__CycleCountApp;
+            if (!bridge) return;
             try {
-                const appId = typeof __app_id !== 'undefined' ? __app_id : 'cycle-count-web';
-                const app = initializeApp(firebaseConfig);
-                const auth = getAuth(app);
-                const db = getFirestore(app);
+                const app = initializeApp(MANUAL_FIREBASE_CONFIG);
+                await signInAnonymously(getAuth(app));
+                // keeps unsent scans across reloads when the signal drops
+                const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+                const root = ['artifacts', 'cycle-count-web', 'public', 'data', 'cycle_count_shared', 'active_meta'];
+                const metaRef = doc(db, ...root);
+                // no sid / round = data written by the previous version of this page
+                const chunksCol = sid => sid ? collection(db, ...root, 'sets', sid, 'chunks') : collection(db, ...root, 'chunks');
+                const countsCol = round => round ? collection(db, ...root, 'rounds', round, 'counts') : collection(db, ...root, 'counts');
+                const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+                const fail = err => { console.error(err); bridge.setSyncStatus('offline', `ซิงก์ขัดข้อง (${err.code || 'err'})`); };
 
-                // RULE 3: Authenticate FIRST before any Firestore operation
-                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    await signInWithCustomToken(auth, __initial_auth_token);
-                } else {
-                    await signInAnonymously(auth);
-                }
+                let sid = null, round = null, loadedKey = null, countsRound, unsub = null, counts = null, ready = false, seq = 0;
 
-                const user = auth.currentUser;
-                if (!user) {
-                    appBridge.setSyncStatus('offline', 'ไม่ได้เชื่อมต่อ');
-                    return;
-                }
-
-                const userId = user.uid;
-                const sharedDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'cycle_count_shared', 'active_session');
-                let lastAppliedUpdatedAt = 0;
-                let lastPushedByMe = '';
-
-                const pushToCloud = async (currentItems) => {
-                    if (!auth.currentUser) return;
-                    const payloadId = `${userId}-${Date.now()}`;
-                    lastPushedByMe = payloadId;
-                    appBridge.setSyncStatus('syncing', 'กำลังซิงก์...');
-                    const serialized = JSON.stringify(currentItems);
-                    await setDoc(sharedDocRef, {
-                        itemsJson: serialized,
-                        updatedAt: Date.now(),
-                        updatedBy: userId,
-                        payloadId
-                    });
-                    appBridge.setSyncStatus('online', 'ซิงก์เรียลไทม์พร้อมใช้งาน');
+                const listenCounts = () => {
+                    if (countsRound === round) return;
+                    if (unsub) unsub();
+                    countsRound = round;
+                    counts = null;
+                    unsub = onSnapshot(countsCol(round), snap => {
+                        counts = new Map(snap.docs.map(d => [d.data().id, d.data()]));
+                        bridge.applyRemoteState(null, counts);
+                    }, fail);
                 };
 
-                appBridge.enableCloudSync(pushToCloud, userId);
+                const pushItemCount = async (id, qty, by, note, isCounted = true) => {
+                    const data = {
+                        id, countedQty: increment(qty), isCounted,
+                        lastCountedBy: by, lastCountedAt: new Date().toISOString()
+                    };
+                    if (note) data.notes = arrayUnion(note);
+                    await setDoc(doc(countsCol(round), encodeURIComponent(String(id))), data, { merge: true });
+                };
 
-                // Subscribe to real-time updates for all users
-                onSnapshot(
-                    sharedDocRef,
-                    (snapshot) => {
-                        if (!snapshot.exists()) {
-                            // Initialize cloud document with current local items if empty
-                            const current = appBridge.getItems();
-                            if (Array.isArray(current) && current.length > 0) {
-                                pushToCloud(current).catch(err => console.warn('Initial push failed:', err));
-                            }
-                            return;
-                        }
-                        const data = snapshot.data();
-                        if (!data || data.payloadId === lastPushedByMe) return;
-                        if (data.updatedAt && data.updatedAt <= lastAppliedUpdatedAt) return;
-                        lastAppliedUpdatedAt = data.updatedAt || Date.now();
-
-                        try {
-                            const remoteItems = JSON.parse(data.itemsJson || '[]');
-                            if (Array.isArray(remoteItems)) {
-                                appBridge.applyRemoteItems(remoteItems);
-                                appBridge.setSyncStatus('online', 'อัปเดตข้อมูลล่าสุดจากทีมแล้ว');
-                                setTimeout(() => {
-                                    appBridge.setSyncStatus('online', 'ซิงก์เรียลไทม์พร้อมใช้งาน');
-                                }, 1800);
-                            }
-                        } catch (parseErr) {
-                            console.error('Failed to parse remote items:', parseErr);
-                        }
-                    },
-                    (error) => {
-                        console.error('onSnapshot error:', error);
-                        appBridge.setSyncStatus('offline', 'ซิงก์ขัดข้อง');
+                const pushFull = async (list, newRound) => {
+                    const nextSid = newId();
+                    const nextRound = newRound ? newId() : round;
+                    const clean = list.map(({ countedQty, isCounted, lastCountedBy, lastCountedAt, note, ...rest }) => rest);
+                    const totalChunks = Math.ceil(clean.length / CHUNK_SIZE);
+                    bridge.setSyncStatus('syncing', 'กำลังอัปโหลด...');
+                    for (let i = 0; i < totalChunks; i++) {
+                        const batch = writeBatch(db);
+                        batch.set(doc(chunksCol(nextSid), `chunk_${i}`), { itemsJson: JSON.stringify(clean.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE)) });
+                        await batch.commit();
                     }
-                );
+                    await setDoc(metaRef, { sid: nextSid, round: nextRound, totalChunks, updatedAt: Date.now() });
+                    bridge.setSyncStatus('online', 'ซิงก์เรียลไทม์พร้อมใช้งาน');
+                };
+
+                const resetCounts = () => setDoc(metaRef, { round: newId() }, { merge: true });
+
+                onSnapshot(metaRef, { includeMetadataChanges: true }, async snap => {
+                    if (!snap.exists() && snap.metadata.fromCache) return;
+                    const meta = snap.data() || {};
+                    sid = meta.sid || null;
+                    round = meta.round || null;
+                    if (!ready) {
+                        ready = true;
+                        bridge.enableCloudSync({ pushFull, pushItemCount, resetCounts });
+                    }
+                    listenCounts();
+                    const key = `${sid}|${meta.updatedAt || ''}`;
+                    if (meta.totalChunks && key !== loadedKey) {
+                        loadedKey = key;
+                        const mine = ++seq;
+                        try {
+                            const snaps = await Promise.all(Array.from({ length: meta.totalChunks }, (_, i) => getDoc(doc(chunksCol(sid), `chunk_${i}`))));
+                            if (mine !== seq) return;
+                            if (snaps.some(s => !s.exists())) throw new Error('missing chunk');
+                            bridge.applyRemoteState(snaps.flatMap(s => JSON.parse(s.data().itemsJson)), counts);
+                        } catch (err) { loadedKey = null; fail(err); }
+                    }
+                }, fail);
+
+                window.addEventListener('offline', () => bridge.setSyncStatus('offline', 'ออฟไลน์ (รอส่งข้อมูล)'));
+                window.addEventListener('online', () => bridge.setSyncStatus('online', 'ซิงก์เรียลไทม์พร้อมใช้งาน'));
             } catch (err) {
-                console.error('Cloud sync init error:', err);
-                appBridge.setSyncStatus('offline', 'โหมดออฟไลน์');
+                console.error(err);
+                bridge.setSyncStatus('offline', err.code === 'auth/configuration-not-found' || err.code === 'auth/admin-restricted-operation' ? 'กรุณาเปิด Anonymous ใน Firebase Auth' : 'โหมดออฟไลน์');
             }
         })();
     </script>
