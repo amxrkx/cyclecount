@@ -1,0 +1,1983 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CYCLE COUNT</title>
+    <!-- Google Fonts: Inter & Noto Sans Thai -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- SheetJS for Excel (.xlsx, .xls) & CSV -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <!-- html5-qrcode for Camera Barcode/QR Scanning -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans Thai"', 'Inter', 'system-ui', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        input[type=number]::-webkit-inner-spin-button,
+        input[type=number]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        input[type=number] {
+            -moz-appearance: textfield;
+        }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(16px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .toast-enter {
+            animation: slideUp 0.25s ease-out forwards;
+        }
+        @keyframes flashGreen {
+            0% { background-color: rgba(16, 185, 129, 0.28); }
+            100% { background-color: transparent; }
+        }
+        .scan-flash {
+            animation: flashGreen 1.2s ease-out;
+        }
+        #cameraReader video {
+            border-radius: 0.75rem;
+            object-fit: cover;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                <!-- Logo & Title -->
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <label for="logoFileInput" title="คลิกเพื่อเปลี่ยนรูปโลโก้" class="w-11 h-11 rounded-xl overflow-hidden bg-slate-900 border border-slate-200 shadow-sm shrink-0 cursor-pointer hover:opacity-90 transition flex items-center justify-center">
+                            <img id="appLogoImg" src="logo.jpg" alt="CYCLE COUNT Logo" class="w-full h-full object-cover" onerror="this.onerror=null; this.src='https://placehold.co/100x100/2563eb/ffffff?text=LOGO';">
+                        </label>
+                        <input type="file" id="logoFileInput" accept="image/*" class="hidden">
+                        <div>
+                            <h1 class="text-lg sm:text-xl font-bold text-slate-900 leading-tight">CYCLE COUNT</h1>
+                            <p class="text-xs text-slate-500">รองรับไฟล์ Excel Lots ขนาดใหญ่ • สแกน Location → Barcode (FEFO)</p>
+                        </div>
+                        <span id="syncStatusBadge" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200 ml-1" title="สถานะการซิงก์ข้อมูลแบบเรียลไทม์">
+                            <span id="syncStatusDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+                            <span id="syncStatusText">กำลังเชื่อมต่อ...</span>
+                        </span>
+                    </div>
+                    <!-- Mobile View Toggle -->
+                    <div class="flex lg:hidden bg-slate-100 p-1 rounded-xl">
+                        <button id="btnTabListMobile" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-blue-600 shadow-sm transition">
+                            รายการ
+                        </button>
+                        <button id="btnTabScanMobile" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 transition">
+                            สแกนนับ
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <button id="btnChangeCounterName" type="button" title="คลิกเพื่อเปลี่ยนชื่อผู้นับ" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200/70 transition">
+                        <i class="fa-solid fa-user-pen text-indigo-600"></i>
+                        <span id="headerCounterName">ผู้นับ: -</span>
+                    </button>
+                    <button id="btnOpenScanMode" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 active:scale-[0.98] transition shadow-sm">
+                        <i class="fa-solid fa-barcode"></i>
+                        <span>สแกนนับสต็อก</span>
+                    </button>
+                    <button id="btnOpenImportModal" class="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-sm font-medium bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 active:scale-[0.98] transition shadow-sm">
+                        <i class="fa-solid fa-file-import text-blue-600"></i>
+                        <span>นำเข้า Excel/CSV</span>
+                    </button>
+                    <button id="btnExportExcel" class="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-sm font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 active:scale-[0.98] transition">
+                        <i class="fa-solid fa-file-excel"></i>
+                        <span>ส่งออก Excel</span>
+                    </button>
+                    <button id="btnOpenResetModal" class="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-sm font-medium bg-white text-amber-700 border border-amber-200 hover:bg-amber-50 active:scale-[0.98] transition">
+                        <i class="fa-solid fa-rotate-left"></i>
+                        <span>เริ่มรอบนับใหม่</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 flex-1">
+
+        <!-- 1. Summary Dashboard Cards (4 Cards) -->
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs sm:text-sm font-medium text-slate-500">รายการทั้งหมด (แถว/Lot)</p>
+                    <p id="statTotalRows" class="text-2xl sm:text-3xl font-bold text-slate-900 mt-1">0</p>
+                </div>
+                <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-layer-group text-lg sm:text-xl"></i>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs sm:text-sm font-medium text-slate-500">จำนวน Location</p>
+                    <p id="statTotalLocs" class="text-2xl sm:text-3xl font-bold text-indigo-600 mt-1">0</p>
+                </div>
+                <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-location-dot text-lg sm:text-xl"></i>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs sm:text-sm font-medium text-slate-500">Barcode ไม่ซ้ำ</p>
+                    <p id="statUniqueBarcodes" class="text-2xl sm:text-3xl font-bold text-amber-500 mt-1">0</p>
+                </div>
+                <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-amber-50 text-amber-500 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-barcode text-lg sm:text-xl"></i>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs sm:text-sm font-medium text-slate-500">คงเหลือรวม / นับแล้ว</p>
+                    <div class="flex items-baseline gap-1.5 mt-1 flex-wrap">
+                        <p id="statTotalSysQty" class="text-2xl sm:text-3xl font-bold text-emerald-600">0</p>
+                        <span id="statCountedRows" class="text-xs font-semibold text-slate-500">(นับแล้ว 0 แถว)</span>
+                    </div>
+                </div>
+                <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-cubes text-lg sm:text-xl"></i>
+                </div>
+            </div>
+        </section>
+
+        <!-- VIEW A: ALL PRODUCTS LIST (WITH PAGINATION) -->
+        <div id="viewList" class="space-y-5">
+            <!-- Search & Filter Bar -->
+            <section class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm">
+                <div class="flex flex-col md:flex-row gap-3">
+                    <div class="relative flex-1">
+                        <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                        <input type="text" id="searchInput" placeholder="ค้นหาเร็ว: SKU, ชื่อสินค้า, Barcode, Location, Lot..."
+                            class="w-full pl-10 pr-9 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none text-sm transition">
+                        <button id="btnClearSearch" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600" title="ล้างคำค้นหา">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+
+                    <div class="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0" id="statusFilters">
+                        <button data-status="all" class="filter-btn shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-blue-600 text-white shadow-sm transition">
+                            ทั้งหมด
+                        </button>
+                        <button data-status="counted" class="filter-btn shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition">
+                            นับแล้ว
+                        </button>
+                        <button data-status="uncounted" class="filter-btn shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition">
+                            ยังไม่นับ
+                        </button>
+                        <button data-status="diff" class="filter-btn shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition">
+                            มีส่วนต่าง
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Product Table (Desktop) & Cards (Mobile) -->
+            <section class="space-y-3">
+                <div class="hidden md:block bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-50/80 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                                    <th class="py-3.5 px-4">Location</th>
+                                    <th class="py-3.5 px-4">Barcode / SKU</th>
+                                    <th class="py-3.5 px-4">สินค้า</th>
+                                    <th class="py-3.5 px-4">Lot</th>
+                                    <th class="py-3.5 px-4">EXP (วันหมดอายุ)</th>
+                                    <th class="py-3.5 px-4 text-right">คงเหลือ (ระบบ)</th>
+                                    <th class="py-3.5 px-4 text-center w-44">นับได้จริง</th>
+                                    <th class="py-3.5 px-4 text-center">ส่วนต่าง</th>
+                                    <th class="py-3.5 px-4">ผู้นับ</th>
+                                    <th class="py-3.5 px-4">หมายเหตุ / Note</th>
+                                </tr>
+                            </thead>
+                            <tbody id="desktopTableBody" class="divide-y divide-slate-100 text-sm"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div id="mobileCardsContainer" class="md:hidden space-y-3"></div>
+
+                <!-- Pagination Bar -->
+                <div id="paginationBar" class="hidden bg-white rounded-2xl border border-slate-200/80 px-4 py-3 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <p id="paginationInfo" class="text-xs text-slate-500 font-medium">แสดง 0-0 จาก 0 รายการ</p>
+                    <div class="flex items-center gap-2">
+                        <button id="btnPrevPage" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition">
+                            <i class="fa-solid fa-chevron-left mr-1"></i>ก่อนหน้า
+                        </button>
+                        <span id="pageIndicator" class="text-xs font-bold text-slate-700 px-2">หน้า 1 / 1</span>
+                        <button id="btnNextPage" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition">
+                            ถัดไป<i class="fa-solid fa-chevron-right ml-1"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div id="emptyState" class="hidden bg-white rounded-2xl border border-slate-200/80 p-12 text-center shadow-sm">
+                    <div class="w-16 h-16 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-4">
+                        <i class="fa-solid fa-box-open text-2xl"></i>
+                    </div>
+                    <h3 class="text-base font-semibold text-slate-800">ไม่พบรายการสินค้า</h3>
+                    <p class="text-sm text-slate-500 mt-1">ลองเปลี่ยนคำค้นหา ตัวกรอง หรือนำเข้าไฟล์ Excel ตั้งต้น</p>
+                </div>
+            </section>
+        </div>
+
+        <!-- VIEW B: SCAN COUNT MODE (Location -> Barcode -> Lot) -->
+        <div id="viewScan" class="hidden space-y-5">
+            <!-- Top Bar inside Scan Mode -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-indigo-50 border border-indigo-100 rounded-2xl p-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-qrcode text-lg"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-base font-bold text-indigo-950">โหมดสแกนนับสต็อก (Location → Barcode → Lot)</h2>
+                        <p class="text-xs text-indigo-700">ยิง Location 1 ที เพื่อดูสินค้า Lot และวันหมดอายุทั้งหมดในจุดนั้น แล้วยิง Barcode เพื่อ +1</p>
+                    </div>
+                </div>
+                <button id="btnBackToList" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition shadow-sm shrink-0">
+                    <i class="fa-solid fa-arrow-left"></i>
+                    <span>กลับหน้ารายการทั้งหมด</span>
+                </button>
+            </div>
+
+            <!-- 2-Step Scanner Cards -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <!-- Step 1: Location Scanner -->
+                <div id="stepLocationCard" class="bg-white rounded-2xl border-2 border-indigo-500 p-5 shadow-sm space-y-3 transition">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center">1</span>
+                            <h3 class="font-bold text-slate-900">สแกน / เลือก Location</h3>
+                        </div>
+                        <span id="activeLocationBadge" class="hidden px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-700">
+                            ล็อกแล้ว
+                        </span>
+                    </div>
+                    <form id="formScanLocation" class="flex gap-2">
+                        <div class="relative flex-1">
+                            <i class="fa-solid fa-location-dot absolute left-3.5 top-1/2 -translate-y-1/2 text-indigo-500"></i>
+                            <input type="text" id="scanLocationInput" list="locationSuggestions" autocomplete="off"
+                                placeholder="ยิงหรือพิมพ์ Location (เช่น 3C-AP-01-03)..."
+                                class="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none text-sm font-semibold uppercase">
+                            <datalist id="locationSuggestions"></datalist>
+                        </div>
+                        <button type="button" id="btnCamLocation" title="เปิดกล้องสแกน Location"
+                            class="px-3.5 py-2.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-indigo-50 hover:text-indigo-600 border border-slate-200 transition">
+                            <i class="fa-solid fa-camera"></i>
+                        </button>
+                        <button type="submit" class="px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 transition">
+                            ตกลง
+                        </button>
+                    </form>
+                    <!-- Quick Location Chips -->
+                    <div class="flex flex-wrap items-center gap-1.5 pt-1" id="quickLocationChips"></div>
+                </div>
+
+                <!-- Step 2: Barcode Scanner -->
+                <div id="stepBarcodeCard" class="bg-white rounded-2xl border-2 border-slate-200 p-5 shadow-sm space-y-3 transition opacity-75">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <span id="step2Badge" class="w-6 h-6 rounded-full bg-slate-300 text-white text-xs font-bold flex items-center justify-center">2</span>
+                            <h3 class="font-bold text-slate-900">สแกน Barcode สินค้า</h3>
+                        </div>
+                        <button id="btnChangeLocation" class="hidden text-xs font-semibold text-indigo-600 hover:text-indigo-800 hover:underline">
+                            <i class="fa-solid fa-right-left mr-1"></i>เปลี่ยน Location
+                        </button>
+                    </div>
+                    <form id="formScanBarcode" class="flex flex-wrap sm:flex-nowrap gap-2">
+                        <div class="relative flex-1 min-w-[180px]">
+                            <i class="fa-solid fa-barcode absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-600"></i>
+                            <input type="text" id="scanBarcodeInput" autocomplete="off" disabled
+                                placeholder="กรุณาสแกน Location ก่อน..."
+                                class="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-200 bg-slate-100 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none text-sm font-semibold disabled:cursor-not-allowed">
+                        </div>
+                        <div class="flex items-center gap-2 w-full sm:w-auto">
+                            <div class="relative w-24 shrink-0">
+                                <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-400">จำนวน</span>
+                                <input type="number" id="scanQtyInput" value="1" min="1" step="1" disabled
+                                    title="กำหนดจำนวนที่จะบวกเมื่อยิง Barcode"
+                                    class="w-full pl-12 pr-2 py-2.5 rounded-xl border border-slate-200 bg-slate-100 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none text-sm font-bold text-center text-emerald-700 disabled:cursor-not-allowed">
+                            </div>
+                            <button type="button" id="btnCamBarcode" disabled title="เปิดกล้องสแกน Barcode"
+                                class="px-3.5 py-2.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-emerald-50 hover:text-emerald-600 border border-slate-200 transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0">
+                                <i class="fa-solid fa-camera"></i>
+                            </button>
+                            <button type="submit" id="btnSubmitBarcode" disabled
+                                class="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0 min-w-[3.5rem]">
+                                +1
+                            </button>
+                        </div>
+                    </form>
+                    <!-- Quick Quantity Preset Buttons -->
+                    <div class="flex flex-wrap items-center gap-1.5" id="quickQtyChips">
+                        <span class="text-[11px] font-medium text-slate-400 mr-1">เลือกจำนวนเร็ว:</span>
+                        <button type="button" data-qty="1" disabled class="quick-qty-btn px-2.5 py-1 rounded-lg text-xs font-bold border transition bg-emerald-600 text-white border-emerald-600 disabled:opacity-40 disabled:cursor-not-allowed">1</button>
+                        <button type="button" data-qty="5" disabled class="quick-qty-btn px-2.5 py-1 rounded-lg text-xs font-bold border transition bg-slate-50 text-slate-600 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed">5</button>
+                        <button type="button" data-qty="10" disabled class="quick-qty-btn px-2.5 py-1 rounded-lg text-xs font-bold border transition bg-slate-50 text-slate-600 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed">10</button>
+                        <button type="button" data-qty="12" disabled class="quick-qty-btn px-2.5 py-1 rounded-lg text-xs font-bold border transition bg-slate-50 text-slate-600 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed">12</button>
+                        <button type="button" data-qty="24" disabled class="quick-qty-btn px-2.5 py-1 rounded-lg text-xs font-bold border transition bg-slate-50 text-slate-600 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed">24</button>
+                    </div>
+                    <!-- Optional Note Input -->
+                    <div class="space-y-1">
+                        <label for="scanNoteInput" class="block text-[11px] font-semibold text-slate-600">
+                            <i class="fa-regular fa-note-sticky text-amber-500 mr-1"></i>หมายเหตุ / Note (ไม่บังคับ)
+                        </label>
+                        <input type="text" id="scanNoteInput" disabled autocomplete="off"
+                            placeholder="เช่น กล่องบุบ, ฉลากหลุด, นับซ้ำ..."
+                            class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 focus:bg-white focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20 outline-none text-xs sm:text-sm text-slate-700 placeholder:text-slate-400 transition disabled:cursor-not-allowed">
+                    </div>
+                    <p class="text-xs text-slate-400">
+                        ยิง Barcode แล้วระบบจะบวกตามจำนวนที่กำหนดทันที และคืนค่ากลับเป็น 1 ทุกรอบ (หากมีหลาย Lot จะเลือก Lot ที่ EXP ใกล้ที่สุด/FEFO อัตโนมัติ)
+                    </p>
+                </div>
+            </div>
+
+            <!-- Items in Selected Location -->
+            <section id="locationItemsSection" class="hidden space-y-4">
+                <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                    <div class="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="px-2.5 py-1 rounded-lg text-xs font-bold bg-indigo-100 text-indigo-700" id="locHeaderCode">-</span>
+                                <h3 class="font-bold text-slate-900">รายการสินค้าทั้งหมดใน Location นี้ (แยกตาม Lot)</h3>
+                            </div>
+                            <p class="text-xs text-slate-500 mt-0.5" id="locHeaderSub">นับแล้ว 0 / 0 แถว</p>
+                        </div>
+                        <!-- Progress Bar -->
+                        <div class="w-full sm:w-56">
+                            <div class="flex items-center justify-between text-xs font-medium text-slate-600 mb-1">
+                                <span>ความคืบหน้าการนับ</span>
+                                <span id="locProgressText">0%</span>
+                            </div>
+                            <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                                <div id="locProgressBar" class="h-full bg-emerald-500 rounded-full transition-all duration-300" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Location Items List -->
+                    <div id="locationItemsList" class="divide-y divide-slate-100"></div>
+                </div>
+
+                <!-- Summary Cards Below Location Items (As Requested) -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <!-- Summary 1: Barcode Quantity per Lot in Location -->
+                    <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                        <div class="px-5 py-3.5 bg-blue-50/70 border-b border-blue-100 flex items-center gap-2.5">
+                            <div class="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+                                <i class="fa-solid fa-layer-group text-sm"></i>
+                            </div>
+                            <div>
+                                <h4 class="font-bold text-sm text-blue-950">1. สรุปจำนวน Barcode ตามแต่ละ Lot ใน Location</h4>
+                                <p class="text-[11px] text-blue-700">เปรียบเทียบยอดตามระบบ, ยอดนับได้จริง และส่วนต่างรวม</p>
+                            </div>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-xs">
+                                <thead>
+                                    <tr class="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
+                                        <th class="py-2.5 px-4">Barcode / SKU / สินค้า</th>
+                                        <th class="py-2.5 px-4">Lot</th>
+                                        <th class="py-2.5 px-4 text-right">ระบบ</th>
+                                        <th class="py-2.5 px-4 text-right">นับได้</th>
+                                        <th class="py-2.5 px-4 text-center">ส่วนต่าง</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="locSummaryLotBody" class="divide-y divide-slate-100"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Summary 2: Expiration Dates (EXP) in Location -->
+                    <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                        <div class="px-5 py-3.5 bg-amber-50/70 border-b border-amber-100 flex items-center gap-2.5">
+                            <div class="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0">
+                                <i class="fa-solid fa-calendar-days text-sm"></i>
+                            </div>
+                            <div>
+                                <h4 class="font-bold text-sm text-amber-950">2. สรุปวันหมดอายุ (EXP) ใน Location นี้</h4>
+                                <p class="text-[11px] text-amber-700">เรียงจากวันหมดอายุใกล้สุดก่อน พร้อมจำนวนชิ้นรวม</p>
+                            </div>
+                        </div>
+                        <div class="p-4 space-y-2.5" id="locSummaryExpList"></div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 text-center text-xs text-slate-400 space-y-1">
+        <div>บันทึกข้อมูลอัตโนมัติและซิงก์แบบเรียลไทม์ (Real-time Sync) รองรับการใช้งานพร้อมกันหลายคน</div>
+        <div id="userIdDisplay" class="hidden text-[11px] font-mono text-slate-400"></div>
+    </footer>
+
+    <!-- Modal: Import Excel / CSV -->
+    <div id="importModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl w-full max-w-md shadow-xl border border-slate-200 p-6 space-y-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                        <i class="fa-solid fa-file-import"></i>
+                    </div>
+                    <h3 class="text-base font-bold text-slate-900">นำเข้าไฟล์ Excel / CSV (Sheet: Lots)</h3>
+                </div>
+                <button id="btnCloseImportModal" class="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <!-- Step 1: Select File -->
+            <div id="importStepSelect" class="space-y-4">
+                <p class="text-xs text-slate-500 leading-relaxed">
+                    รองรับไฟล์ <span class="font-semibold text-slate-700">.xlsx, .xls, .csv</span> ตามโครงสร้างรายงานจริง เช่น:<br>
+                    <code class="text-[10px] bg-slate-100 px-2 py-1 rounded text-slate-700 mt-1 inline-block leading-relaxed">
+                        SKU, สินค้า, Barcode, Location, Lot, สถานะ, คงเหลือรวม, จอง(กำลังหยิบ), คงเหลือ, MFG, EXP, หมดอายุใน (วัน)
+                    </code>
+                </p>
+
+                <label for="excelFileInput" class="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50 hover:bg-blue-50/50 hover:border-blue-300 cursor-pointer transition">
+                    <i class="fa-solid fa-cloud-arrow-up text-2xl text-blue-500 mb-2"></i>
+                    <span class="text-sm font-medium text-slate-700">คลิกเพื่อเลือกไฟล์ Excel หรือ CSV</span>
+                    <span id="importLoadingHint" class="text-xs text-slate-400 mt-0.5">รองรับไฟล์ขนาดใหญ่ 20,000+ แถว</span>
+                    <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv" class="hidden">
+                </label>
+
+                <div class="flex items-center justify-between pt-1">
+                    <button type="button" id="btnDownloadTemplate" class="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 hover:text-emerald-800 hover:underline transition">
+                        <i class="fa-solid fa-file-excel"></i>
+                        <span>ดาวน์โหลดเทมเพลต cycle-count-template.xlsx</span>
+                    </button>
+                    <button type="button" id="btnCancelImportSelect" class="px-3 py-1.5 rounded-xl text-sm font-medium text-slate-500 hover:bg-slate-100 transition">ปิด</button>
+                </div>
+            </div>
+
+            <!-- Step 2: Confirm Mode -->
+            <div id="importStepConfirm" class="hidden space-y-4">
+                <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-sm">
+                    <div class="font-semibold text-slate-800 truncate" id="importFileName">ไฟล์: -</div>
+                    <div class="text-slate-600 mt-0.5">พบข้อมูลพร้อมนำเข้า <span id="importRowCount" class="font-bold text-blue-600">0</span> แถว (Lot)</div>
+                </div>
+                <p class="text-xs font-medium text-slate-500">เลือกรูปแบบการนำเข้าข้อมูล:</p>
+                <div class="space-y-2.5">
+                    <button type="button" id="btnImportMerge" class="w-full text-left p-3.5 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100/70 transition">
+                        <div class="font-semibold text-sm text-blue-900"><i class="fa-solid fa-layer-group mr-2"></i>เพิ่มต่อท้าย / อัปเดตของเดิม</div>
+                        <div class="text-xs text-blue-700 mt-0.5">จับคู่ด้วย Location + Barcode + Lot (ซ้ำอัปเดต, ใหม่เพิ่มต่อท้าย)</div>
+                    </button>
+                    <button type="button" id="btnImportReplace" class="w-full text-left p-3.5 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100/70 transition">
+                        <div class="font-semibold text-sm text-rose-900"><i class="fa-solid fa-arrows-rotate mr-2"></i>แทนที่ข้อมูลทั้งหมด</div>
+                        <div class="text-xs text-rose-700 mt-0.5">ล้างรายการเดิมทั้งหมด แล้วใช้ข้อมูลจากไฟล์นี้แทน</div>
+                    </button>
+                </div>
+                <div class="flex items-center justify-between pt-1">
+                    <button type="button" id="btnBackImportStep" class="text-xs font-medium text-slate-500 hover:text-slate-700 transition">
+                        <i class="fa-solid fa-arrow-left mr-1"></i>เลือกไฟล์ใหม่
+                    </button>
+                    <button type="button" id="btnCancelImportConfirm" class="px-4 py-1.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition">ยกเลิก</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Camera Scanner -->
+    <div id="cameraModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl w-full max-w-md shadow-xl border border-slate-200 overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+                <h3 id="cameraModalTitle" class="text-sm font-bold text-slate-900">สแกนด้วยกล้อง</h3>
+                <button id="btnCloseCameraModal" class="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="p-4">
+                <div id="cameraReader" class="w-full overflow-hidden rounded-xl bg-slate-900 min-h-[240px]"></div>
+                <p id="cameraStatusText" class="text-xs text-center text-slate-500 mt-3">กรุณานำบาร์โค้ดหรือ QR Code มาไว้ในกรอบ</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Reset Stock Options -->
+    <div id="resetModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl w-full max-w-md shadow-xl border border-slate-200 p-6 space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-bold text-slate-900">เริ่มรอบนับใหม่</h3>
+                <button id="btnCloseResetModal" class="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <p class="text-sm text-slate-500">เลือกรูปแบบการรีเซ็ตข้อมูลสำหรับการนับรอบใหม่:</p>
+            <div class="space-y-2.5">
+                <button id="btnResetZero" class="w-full text-left p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100/70 transition">
+                    <div class="font-semibold text-sm text-amber-900"><i class="fa-solid fa-0 mr-2"></i>รีเซ็ตยอดนับได้จริงทั้งหมดเป็น 0</div>
+                    <div class="text-xs text-amber-700 mt-0.5">เก็บรายการสินค้า, Lot, EXP และยอดระบบเดิมไว้ครบ</div>
+                </button>
+                <button id="btnResetSample" class="w-full text-left p-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 transition">
+                    <div class="font-semibold text-sm text-slate-800"><i class="fa-solid fa-rotate mr-2"></i>คืนค่าข้อมูลตัวอย่างเริ่มต้น</div>
+                    <div class="text-xs text-slate-500 mt-0.5">โหลดข้อมูลตัวอย่างโครงสร้างจริง (3 Location)</div>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Enter Counter Name (Required before use) -->
+    <div id="counterNameModal" class="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl w-full max-w-sm shadow-2xl border border-slate-200 p-6 space-y-4">
+            <div class="text-center space-y-2">
+                <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
+                    <i class="fa-solid fa-user-check text-xl"></i>
+                </div>
+                <h3 class="text-lg font-bold text-slate-900">กรุณาใส่ชื่อผู้นับ</h3>
+                <p class="text-xs text-slate-500">ระบบจะบันทึกชื่อของคุณไว้ในทุกรายการที่สแกนนับ และแชร์ข้อมูลขึ้นฐานข้อมูลกลางให้ทุกคนที่มีลิงก์เห็นพร้อมกัน</p>
+            </div>
+            <form id="formCounterName" class="space-y-3">
+                <input type="text" id="counterNameInput" required autocomplete="off"
+                    placeholder="เช่น แอน, บอส, สมชาย..."
+                    class="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none text-sm font-semibold text-center text-slate-900">
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 active:scale-[0.98] transition shadow-sm">
+                    <i class="fa-solid fa-right-to-bracket mr-1.5"></i>เข้าสู่ระบบนับสต็อก
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="fixed bottom-4 right-4 left-4 sm:left-auto z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <script>
+        // IndexedDB Configuration for Large Datasets (20,000+ rows)
+        const DB_NAME = 'LotStockCounterDB';
+        const DB_VERSION = 1;
+        const STORE_NAME = 'lots_store';
+        const PAGE_SIZE = 50;
+
+        // ข้อมูลตั้งต้นตัวอย่างตามโครงสร้างไฟล์ Excel จริง (Sheet: Lots)
+        const SAMPLE_DATA = [
+            {
+                id: '1', sku: 'SKU-1001', name: 'วิตามินซี 1000mg (60 เม็ด)', barcode: '8851234560011',
+                organization: 'MAIN_ORG', omsConsole: 'OMS-TH', warehouse: 'WH-BKK',
+                location: '3C-AP-01-03', lot: 'LOT-2601A', status: 'ปกติ',
+                totalQty: 50, reservedQty: 5, qty: 45,
+                firstReceived: '2026-01-10', daysInWh: 348, mfg: '2025-12-01', exp: '2027-06-30', expInDays: 188,
+                countedQty: 0, isCounted: false
+            },
+            {
+                id: '2', sku: 'SKU-1001', name: 'วิตามินซี 1000mg (60 เม็ด)', barcode: '8851234560011',
+                organization: 'MAIN_ORG', omsConsole: 'OMS-TH', warehouse: 'WH-BKK',
+                location: '3C-AP-01-03', lot: 'LOT-2508B', status: 'ปกติ',
+                totalQty: 20, reservedQty: 0, qty: 20,
+                firstReceived: '2025-09-01', daysInWh: 479, mfg: '2025-08-01', exp: '2027-01-20', expInDays: 27,
+                countedQty: 0, isCounted: false
+            },
+            {
+                id: '3', sku: 'SKU-1002', name: 'คอลลาเจน เปปไทด์ 200g', barcode: '8851234560028',
+                organization: 'MAIN_ORG', omsConsole: 'OMS-TH', warehouse: 'WH-BKK',
+                location: '3C-AP-01-03', lot: 'LOT-2603C', status: 'ปกติ',
+                totalQty: 30, reservedQty: 2, qty: 28,
+                firstReceived: '2026-03-15', daysInWh: 284, mfg: '2026-02-20', exp: '2028-02-20', expInDays: 423,
+                countedQty: 0, isCounted: false
+            },
+            {
+                id: '4', sku: 'SKU-2001', name: 'เซรั่มบำรุงผิวหน้า 30ml', barcode: '8851234560035',
+                organization: 'MAIN_ORG', omsConsole: 'OMS-TH', warehouse: 'WH-BKK',
+                location: '3C-AP-01-02', lot: 'LOT-2602X', status: 'ปกติ',
+                totalQty: 40, reservedQty: 0, qty: 40,
+                firstReceived: '2026-02-01', daysInWh: 326, mfg: '2026-01-10', exp: '2027-03-15', expInDays: 81,
+                countedQty: 0, isCounted: false
+            },
+            {
+                id: '5', sku: 'SKU-2002', name: 'ครีมกันแดด SPF50+ 50ml', barcode: '8851234560042',
+                organization: 'MAIN_ORG', omsConsole: 'OMS-TH', warehouse: 'WH-BKK',
+                location: 'INBOUND_Receipts03A', lot: 'LOT-2612Z', status: 'รอจัดเก็บ',
+                totalQty: 100, reservedQty: 0, qty: 100,
+                firstReceived: '2026-12-20', daysInWh: 4, mfg: '2026-11-30', exp: '2028-11-30', expInDays: 707,
+                countedQty: 0, isCounted: false
+            },
+        ];
+
+        // State
+        let items = [];
+        let filteredItems = [];
+        let currentPage = 1;
+        let currentSearch = '';
+        let currentStatus = 'all';
+        let activeLocation = '';
+        let lastScannedId = null;
+        let pendingImportItems = [];
+        let html5QrCode = null;
+        let currentCameraTarget = null;
+        let saveTimer = null;
+
+        // Cloud Real-time Sync State
+        let cloudSyncEnabled = false;
+        let cloudPushHandler = null;
+        let cloudUserId = null;
+        let currentCounterName = '';
+
+        // DOM Elements
+        const elViewList = document.getElementById('viewList');
+        const elViewScan = document.getElementById('viewScan');
+        const elBtnTabListMobile = document.getElementById('btnTabListMobile');
+        const elBtnTabScanMobile = document.getElementById('btnTabScanMobile');
+
+        const elStatTotalRows = document.getElementById('statTotalRows');
+        const elStatTotalLocs = document.getElementById('statTotalLocs');
+        const elStatUniqueBarcodes = document.getElementById('statUniqueBarcodes');
+        const elStatTotalSysQty = document.getElementById('statTotalSysQty');
+        const elStatCountedRows = document.getElementById('statCountedRows');
+
+        const elSearchInput = document.getElementById('searchInput');
+        const elBtnClearSearch = document.getElementById('btnClearSearch');
+        const elDesktopBody = document.getElementById('desktopTableBody');
+        const elMobileContainer = document.getElementById('mobileCardsContainer');
+        const elEmptyState = document.getElementById('emptyState');
+        const elPaginationBar = document.getElementById('paginationBar');
+        const elPaginationInfo = document.getElementById('paginationInfo');
+        const elPageIndicator = document.getElementById('pageIndicator');
+        const elBtnPrevPage = document.getElementById('btnPrevPage');
+        const elBtnNextPage = document.getElementById('btnNextPage');
+
+        // Scan Elements
+        const elStepLocationCard = document.getElementById('stepLocationCard');
+        const elStepBarcodeCard = document.getElementById('stepBarcodeCard');
+        const elStep2Badge = document.getElementById('step2Badge');
+        const elActiveLocationBadge = document.getElementById('activeLocationBadge');
+        const elBtnChangeLocation = document.getElementById('btnChangeLocation');
+        const elScanLocationInput = document.getElementById('scanLocationInput');
+        const elScanBarcodeInput = document.getElementById('scanBarcodeInput');
+        const elScanQtyInput = document.getElementById('scanQtyInput');
+        const elScanNoteInput = document.getElementById('scanNoteInput');
+        const elBtnCamBarcode = document.getElementById('btnCamBarcode');
+        const elBtnSubmitBarcode = document.getElementById('btnSubmitBarcode');
+        const elQuickQtyBtns = document.querySelectorAll('.quick-qty-btn');
+        const elQuickLocationChips = document.getElementById('quickLocationChips');
+        const elLocationSuggestions = document.getElementById('locationSuggestions');
+        const elLocationItemsSection = document.getElementById('locationItemsSection');
+        const elLocHeaderCode = document.getElementById('locHeaderCode');
+        const elLocHeaderSub = document.getElementById('locHeaderSub');
+        const elLocProgressText = document.getElementById('locProgressText');
+        const elLocProgressBar = document.getElementById('locProgressBar');
+        const elLocationItemsList = document.getElementById('locationItemsList');
+        const elLocSummaryLotBody = document.getElementById('locSummaryLotBody');
+        const elLocSummaryExpList = document.getElementById('locSummaryExpList');
+
+        // Modals
+        const elImportModal = document.getElementById('importModal');
+        const elImportStepSelect = document.getElementById('importStepSelect');
+        const elImportStepConfirm = document.getElementById('importStepConfirm');
+        const elExcelFileInput = document.getElementById('excelFileInput');
+        const elImportFileName = document.getElementById('importFileName');
+        const elImportRowCount = document.getElementById('importRowCount');
+        const elImportLoadingHint = document.getElementById('importLoadingHint');
+
+        const elCameraModal = document.getElementById('cameraModal');
+        const elCameraModalTitle = document.getElementById('cameraModalTitle');
+        const elCameraStatusText = document.getElementById('cameraStatusText');
+        const elResetModal = document.getElementById('resetModal');
+        const elToastContainer = document.getElementById('toastContainer');
+        const elSyncStatusBadge = document.getElementById('syncStatusBadge');
+        const elSyncStatusDot = document.getElementById('syncStatusDot');
+        const elSyncStatusText = document.getElementById('syncStatusText');
+        const elUserIdDisplay = document.getElementById('userIdDisplay');
+        const elHeaderCounterName = document.getElementById('headerCounterName');
+        const elBtnChangeCounterName = document.getElementById('btnChangeCounterName');
+        const elCounterNameModal = document.getElementById('counterNameModal');
+        const elFormCounterName = document.getElementById('formCounterName');
+        const elCounterNameInput = document.getElementById('counterNameInput');
+
+        function setCounterName(name) {
+            const clean = normalizeCode(name);
+            if (!clean) return false;
+            currentCounterName = clean;
+            if (elHeaderCounterName) elHeaderCounterName.textContent = `ผู้นับ: ${currentCounterName}`;
+            if (elCounterNameModal) {
+                elCounterNameModal.classList.add('hidden');
+                elCounterNameModal.classList.remove('flex');
+            }
+            return true;
+        }
+
+        function openCounterNameModal() {
+            if (!elCounterNameModal) return;
+            elCounterNameInput.value = currentCounterName || '';
+            elCounterNameModal.classList.remove('hidden');
+            elCounterNameModal.classList.add('flex');
+            setTimeout(() => elCounterNameInput.focus(), 80);
+        }
+
+        function setSyncStatus(mode, text) {
+            if (!elSyncStatusBadge) return;
+            const styles = {
+                online: {
+                    badge: 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 ml-1',
+                    dot: 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse'
+                },
+                syncing: {
+                    badge: 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 ml-1',
+                    dot: 'w-2 h-2 rounded-full bg-blue-500 animate-ping'
+                },
+                offline: {
+                    badge: 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200 ml-1',
+                    dot: 'w-2 h-2 rounded-full bg-slate-400'
+                }
+            };
+            const s = styles[mode] || styles.offline;
+            elSyncStatusBadge.className = s.badge;
+            elSyncStatusDot.className = s.dot;
+            elSyncStatusText.textContent = text;
+        }
+
+        // IndexedDB Helpers
+        function openDB() {
+            return new Promise((resolve, reject) => {
+                if (!window.indexedDB) {
+                    reject(new Error('IndexedDB not supported'));
+                    return;
+                }
+                const req = indexedDB.open(DB_NAME, DB_VERSION);
+                req.onupgradeneeded = (e) => {
+                    const db = e.target.result;
+                    if (!db.objectStoreNames.contains(STORE_NAME)) {
+                        db.createObjectStore(STORE_NAME);
+                    }
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => reject(req.error);
+            });
+        }
+
+        async function loadData() {
+            try {
+                const db = await openDB();
+                const tx = db.transaction(STORE_NAME, 'readonly');
+                const store = tx.objectStore(STORE_NAME);
+                const req = store.get('items');
+                const result = await new Promise((resolve, reject) => {
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => reject(req.error);
+                });
+                if (Array.isArray(result) && result.length > 0) {
+                    items = result;
+                    return;
+                }
+            } catch (err) {
+                console.warn('IndexedDB load fallback:', err);
+            }
+            items = SAMPLE_DATA.map(i => ({ ...i }));
+            saveDataDebounced();
+        }
+
+        function saveDataDebounced() {
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(async () => {
+                try {
+                    const db = await openDB();
+                    const tx = db.transaction(STORE_NAME, 'readwrite');
+                    tx.objectStore(STORE_NAME).put(items, 'items');
+                } catch (err) {
+                    console.warn('IndexedDB save failed:', err);
+                }
+                // ส่งข้อมูลขึ้นคลาวด์ให้ทุกคนเห็นพร้อมกัน
+                if (cloudSyncEnabled && typeof cloudPushHandler === 'function') {
+                    try {
+                        await cloudPushHandler(items);
+                    } catch (err) {
+                        console.warn('Cloud sync push failed:', err);
+                    }
+                }
+            }, 350);
+        }
+
+        // Helpers
+        function normalizeCode(val) {
+            if (val === undefined || val === null) return '';
+            return String(val)
+                .replace(/[\u200B-\u200D\uFEFF\u2800\u00A0]/g, '')
+                .trim();
+        }
+
+        function parseDateToSortable(val) {
+            const s = normalizeCode(val);
+            if (!s || s === '-' || s === 'ไม่ระบุ EXP') return '9999-12-31';
+
+            // กรณี Excel serial number (หากยังไม่ได้แปลง)
+            if (/^\d{5}$/.test(s)) {
+                const num = Number(s);
+                if (num > 20000 && num < 60000) {
+                    const d = new Date((num - 25569) * 86400 * 1000);
+                    if (!isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+                }
+            }
+
+            // รูปแบบ YYYY-MM-DD หรือ YYYY/MM/DD
+            let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+            if (m) {
+                const y = m[1];
+                const mo = m[2].padStart(2, '0');
+                const d = m[3].padStart(2, '0');
+                return `${y}-${mo}-${d}`;
+            }
+
+            // รูปแบบ DD-MM-YYYY หรือ DD/MM/YYYY
+            m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+            if (m) {
+                const d = m[1].padStart(2, '0');
+                const mo = m[2].padStart(2, '0');
+                const y = m[3];
+                return `${y}-${mo}-${d}`;
+            }
+
+            return '9999-12-31';
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text == null ? '' : String(text);
+            return div.innerHTML;
+        }
+
+        function playBeep(type = 'success') {
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.frequency.value = type === 'success' ? 1100 : 280;
+                osc.type = type === 'success' ? 'sine' : 'sawtooth';
+                gain.gain.setValueAtTime(0.14, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + (type === 'success' ? 0.12 : 0.25));
+                osc.start();
+                osc.stop(ctx.currentTime + (type === 'success' ? 0.12 : 0.25));
+            } catch (e) {}
+        }
+
+        function showToast(message, type = 'success') {
+            const colors = {
+                success: 'bg-emerald-600 text-white',
+                info: 'bg-blue-600 text-white',
+                error: 'bg-rose-600 text-white'
+            };
+            const icons = {
+                success: 'fa-circle-check',
+                info: 'fa-circle-info',
+                error: 'fa-circle-exclamation'
+            };
+            const toast = document.createElement('div');
+            toast.className = `toast-enter pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg text-sm font-medium ${colors[type] || colors.info}`;
+            toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info}"></i><span>${escapeHtml(message)}</span>`;
+            elToastContainer.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.25s ease';
+                setTimeout(() => toast.remove(), 250);
+            }, 2800);
+        }
+
+        function getExpBadge(exp, expInDays) {
+            if (!exp || exp === '-') return `<span class="text-xs text-slate-400">ไม่ระบุ EXP</span>`;
+            const days = expInDays !== '' && expInDays !== null && expInDays !== undefined ? Number(expInDays) : NaN;
+            if (!isNaN(days)) {
+                if (days <= 0) {
+                    return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700"><i class="fa-solid fa-triangle-exclamation"></i>${escapeHtml(exp)} (หมดอายุแล้ว)</span>`;
+                }
+                if (days <= 30) {
+                    return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">${escapeHtml(exp)} (${days} วัน)</span>`;
+                }
+                return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/60">${escapeHtml(exp)} (${days} วัน)</span>`;
+            }
+            return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700">${escapeHtml(exp)}</span>`;
+        }
+
+        function getDiffBadge(counted, sysQty, isCounted) {
+            if (!isCounted && counted === 0) {
+                return `<span class="text-xs text-slate-400">-</span>`;
+            }
+            const diff = counted - sysQty;
+            if (diff === 0) return `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700">0</span>`;
+            if (diff > 0) return `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700">+${diff}</span>`;
+            return `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-rose-50 text-rose-700">${diff}</span>`;
+        }
+
+        // Stats & Location Suggestions
+        function updateStatsAndLocations() {
+            const locSet = new Set();
+            const bcSet = new Set();
+            let totalSys = 0;
+            let countedRows = 0;
+
+            for (let i = 0; i < items.length; i++) {
+                const it = items[i];
+                if (it.location) locSet.add(it.location);
+                if (it.barcode) bcSet.add(it.barcode);
+                totalSys += Number(it.qty) || 0;
+                if (it.isCounted) countedRows++;
+            }
+
+            elStatTotalRows.textContent = items.length.toLocaleString('th-TH');
+            elStatTotalLocs.textContent = locSet.size.toLocaleString('th-TH');
+            elStatUniqueBarcodes.textContent = bcSet.size.toLocaleString('th-TH');
+            elStatTotalSysQty.textContent = totalSys.toLocaleString('th-TH');
+            elStatCountedRows.textContent = `(นับแล้ว ${countedRows.toLocaleString('th-TH')} แถว)`;
+
+            const sortedLocs = [...locSet].sort();
+            // จำกัด datalist/chips เพื่อความลื่นไหลหากมีหลายพัน Location
+            elLocationSuggestions.innerHTML = sortedLocs.slice(0, 200).map(l => `<option value="${escapeHtml(l)}">`).join('');
+            elQuickLocationChips.innerHTML = sortedLocs.slice(0, 12).map(loc => {
+                const active = activeLocation === loc;
+                return `<button type="button" data-loc="${escapeHtml(loc)}"
+                    class="quick-loc-chip px-2.5 py-1 rounded-lg text-xs font-semibold transition border ${active
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-indigo-50 hover:text-indigo-700'}">
+                    ${escapeHtml(loc)}
+                </button>`;
+            }).join('');
+        }
+
+        // View Switching
+        function switchView(view) {
+            if (view === 'scan') {
+                elViewList.classList.add('hidden');
+                elViewScan.classList.remove('hidden');
+                elBtnTabScanMobile.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-indigo-600 shadow-sm transition';
+                elBtnTabListMobile.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 transition';
+                renderScanLocationItems();
+                setTimeout(() => (activeLocation ? elScanBarcodeInput : elScanLocationInput).focus(), 80);
+            } else {
+                elViewScan.classList.add('hidden');
+                elViewList.classList.remove('hidden');
+                elBtnTabListMobile.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-blue-600 shadow-sm transition';
+                elBtnTabScanMobile.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 transition';
+                applyFilterAndRender();
+            }
+        }
+
+        // Main List Filter + Pagination
+        function applyFilterAndRender(resetPage = false) {
+            if (resetPage) currentPage = 1;
+            const q = currentSearch.toLowerCase().trim();
+
+            filteredItems = items.filter(it => {
+                if (currentStatus === 'counted' && !it.isCounted) return false;
+                if (currentStatus === 'uncounted' && it.isCounted) return false;
+                if (currentStatus === 'diff' && (!it.isCounted || (it.countedQty - it.qty) === 0)) return false;
+                if (!q) return true;
+                return (
+                    (it.sku || '').toLowerCase().includes(q) ||
+                    (it.name || '').toLowerCase().includes(q) ||
+                    (it.barcode || '').toLowerCase().includes(q) ||
+                    (it.location || '').toLowerCase().includes(q) ||
+                    (it.lot || '').toLowerCase().includes(q) ||
+                    (it.note || '').toLowerCase().includes(q)
+                );
+            });
+
+            renderPage();
+        }
+
+        function renderPage() {
+            const total = filteredItems.length;
+            if (total === 0) {
+                elDesktopBody.innerHTML = '';
+                elMobileContainer.innerHTML = '';
+                elEmptyState.classList.remove('hidden');
+                elPaginationBar.classList.add('hidden');
+                return;
+            }
+            elEmptyState.classList.add('hidden');
+
+            const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+            if (currentPage > totalPages) currentPage = totalPages;
+            const start = (currentPage - 1) * PAGE_SIZE;
+            const end = Math.min(start + PAGE_SIZE, total);
+            const slice = filteredItems.slice(start, end);
+
+            elPaginationBar.classList.remove('hidden');
+            elPaginationInfo.textContent = `แสดง ${(start + 1).toLocaleString('th-TH')}–${end.toLocaleString('th-TH')} จาก ${total.toLocaleString('th-TH')} รายการ`;
+            elPageIndicator.textContent = `หน้า ${currentPage} / ${totalPages}`;
+            elBtnPrevPage.disabled = currentPage <= 1;
+            elBtnNextPage.disabled = currentPage >= totalPages;
+
+            elDesktopBody.innerHTML = slice.map(it => `
+                <tr class="hover:bg-slate-50/80 transition ${it.isCounted ? 'bg-emerald-50/25' : ''}">
+                    <td class="py-3 px-4">
+                        <span class="inline-block px-2 py-0.5 rounded-md text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">${escapeHtml(it.location)}</span>
+                    </td>
+                    <td class="py-3 px-4">
+                        <div class="font-mono text-xs font-semibold text-slate-800">${escapeHtml(it.barcode)}</div>
+                        <div class="font-mono text-[11px] text-slate-400">${escapeHtml(it.sku)}</div>
+                    </td>
+                    <td class="py-3 px-4 font-medium text-slate-900 max-w-xs truncate" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</td>
+                    <td class="py-3 px-4 font-mono text-xs text-slate-700">${escapeHtml(it.lot || '-')}</td>
+                    <td class="py-3 px-4 whitespace-nowrap">${getExpBadge(it.exp, it.expInDays)}</td>
+                    <td class="py-3 px-4 text-right font-semibold text-slate-700">${Number(it.qty).toLocaleString('th-TH')}</td>
+                    <td class="py-3 px-4 text-center">
+                        <span class="inline-flex items-center justify-center min-w-[3.5rem] px-3 py-1 rounded-xl font-bold text-sm ${it.isCounted ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70' : 'bg-slate-100 text-slate-500'}">
+                            ${Number(it.countedQty).toLocaleString('th-TH')}
+                        </span>
+                    </td>
+                    <td class="py-3 px-4 text-center">${getDiffBadge(it.countedQty, it.qty, it.isCounted)}</td>
+                    <td class="py-3 px-4 whitespace-nowrap">
+                        ${it.lastCountedBy
+                            ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100"><i class="fa-solid fa-user text-[9px]"></i>${escapeHtml(it.lastCountedBy)}</span>`
+                            : `<span class="text-xs text-slate-400">-</span>`}
+                    </td>
+                    <td class="py-3 px-4 max-w-[200px]">
+                        ${it.note
+                            ? `<span class="inline-block px-2 py-0.5 rounded-lg text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200/70 break-words">${escapeHtml(it.note)}</span>`
+                            : `<span class="text-xs text-slate-400">-</span>`}
+                    </td>
+                </tr>
+            `).join('');
+
+            elMobileContainer.innerHTML = slice.map(it => `
+                <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm space-y-2.5 ${it.isCounted ? 'border-emerald-200 bg-emerald-50/20' : ''}">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="px-2 py-0.5 rounded text-xs font-bold bg-indigo-50 text-indigo-700">${escapeHtml(it.location)}</span>
+                                <span class="font-mono text-xs font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">Lot: ${escapeHtml(it.lot || '-')}</span>
+                            </div>
+                            <h3 class="font-bold text-slate-900 mt-1 text-sm leading-snug">${escapeHtml(it.name)}</h3>
+                            <p class="font-mono text-[11px] text-slate-500 mt-0.5">${escapeHtml(it.barcode)} • ${escapeHtml(it.sku)}</p>
+                        </div>
+                        <div class="shrink-0">${getDiffBadge(it.countedQty, it.qty, it.isCounted)}</div>
+                    </div>
+                    <div class="flex items-center justify-between text-xs pt-1 border-t border-slate-100">
+                        <div>${getExpBadge(it.exp, it.expInDays)}</div>
+                        <div class="flex items-center gap-3">
+                            <span class="text-slate-500">ระบบ: <span class="font-bold text-slate-800">${Number(it.qty).toLocaleString('th-TH')}</span></span>
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-bold ${it.isCounted ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70' : 'bg-slate-100 text-slate-500'}">
+                                <span class="text-[11px] font-medium text-slate-500">นับได้รวม</span>
+                                <span class="text-sm">${Number(it.countedQty).toLocaleString('th-TH')}</span>
+                            </span>
+                        </div>
+                    </div>
+                    ${(it.lastCountedBy || it.note) ? `
+                        <div class="pt-1.5 border-t border-slate-100 flex flex-wrap items-center gap-2 text-[11px]">
+                            ${it.lastCountedBy ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-semibold bg-indigo-50 text-indigo-700"><i class="fa-solid fa-user text-[9px]"></i>${escapeHtml(it.lastCountedBy)}</span>` : ''}
+                            ${it.note ? `<span class="inline-flex items-start gap-1 text-amber-800"><i class="fa-regular fa-note-sticky text-amber-500 mt-0.5 shrink-0"></i><span class="break-words">${escapeHtml(it.note)}</span></span>` : ''}
+                        </div>
+                    ` : ''}
+                </div>
+            `).join('');
+        }
+
+        // SCAN COUNT MODE
+        window.selectLocation = function(locRaw) {
+            const loc = normalizeCode(locRaw);
+            if (!loc) return;
+            const locUpper = loc.toUpperCase();
+            const matched = items.filter(i => normalizeCode(i.location).toUpperCase() === locUpper);
+            if (matched.length === 0) {
+                playBeep('error');
+                showToast(`ไม่พบสินค้าใน Location "${loc}"`, 'error');
+                elScanLocationInput.select();
+                return;
+            }
+
+            activeLocation = matched[0].location; // ใช้ตัวพิมพ์ตามไฟล์จริง
+            elScanLocationInput.value = activeLocation;
+            playBeep('success');
+
+            elActiveLocationBadge.classList.remove('hidden');
+            elBtnChangeLocation.classList.remove('hidden');
+            elStepLocationCard.classList.replace('border-indigo-500', 'border-slate-200');
+            elStepBarcodeCard.classList.remove('opacity-75');
+            elStepBarcodeCard.classList.replace('border-slate-200', 'border-emerald-500');
+            elStep2Badge.classList.replace('bg-slate-300', 'bg-emerald-600');
+
+            elScanBarcodeInput.disabled = false;
+            elScanBarcodeInput.classList.remove('bg-slate-100');
+            elScanBarcodeInput.classList.add('bg-slate-50');
+            elScanBarcodeInput.placeholder = `ยิง Barcode สินค้าใน ${activeLocation}...`;
+            elScanQtyInput.disabled = false;
+            elScanQtyInput.classList.remove('bg-slate-100');
+            elScanQtyInput.classList.add('bg-slate-50');
+            elScanNoteInput.disabled = false;
+            elScanNoteInput.classList.remove('bg-slate-100');
+            elScanNoteInput.classList.add('bg-slate-50');
+            elQuickQtyBtns.forEach(btn => btn.disabled = false);
+            elBtnCamBarcode.disabled = false;
+            elBtnSubmitBarcode.disabled = false;
+            syncScanQtyUI(elScanQtyInput.value);
+
+            updateStatsAndLocations();
+            renderScanLocationItems();
+            showToast(`ล็อก Location ${activeLocation} (${matched.length} Lot)`, 'info');
+            setTimeout(() => elScanBarcodeInput.focus(), 50);
+        };
+
+        function syncScanQtyUI(rawVal) {
+            const qty = Math.max(1, parseInt(rawVal, 10) || 1);
+            elScanQtyInput.value = qty;
+            elBtnSubmitBarcode.textContent = `+${qty}`;
+            elQuickQtyBtns.forEach(btn => {
+                const isActive = Number(btn.dataset.qty) === qty;
+                btn.className = isActive
+                    ? 'quick-qty-btn px-2.5 py-1 rounded-lg text-xs font-bold border transition bg-emerald-600 text-white border-emerald-600 disabled:opacity-40 disabled:cursor-not-allowed'
+                    : 'quick-qty-btn px-2.5 py-1 rounded-lg text-xs font-bold border transition bg-slate-50 text-slate-600 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed';
+            });
+            return qty;
+        }
+
+        function resetActiveLocation() {
+            activeLocation = '';
+            lastScannedId = null;
+            elActiveLocationBadge.classList.add('hidden');
+            elBtnChangeLocation.classList.add('hidden');
+            elStepLocationCard.classList.replace('border-slate-200', 'border-indigo-500');
+            elStepBarcodeCard.classList.add('opacity-75');
+            elStepBarcodeCard.classList.replace('border-emerald-500', 'border-slate-200');
+            elStep2Badge.classList.replace('bg-emerald-600', 'bg-slate-300');
+
+            elScanBarcodeInput.value = '';
+            elScanBarcodeInput.disabled = true;
+            elScanBarcodeInput.classList.add('bg-slate-100');
+            elScanBarcodeInput.classList.remove('bg-slate-50');
+            elScanBarcodeInput.placeholder = 'กรุณาสแกน Location ก่อน...';
+            elScanQtyInput.disabled = true;
+            elScanQtyInput.classList.add('bg-slate-100');
+            elScanQtyInput.classList.remove('bg-slate-50');
+            elScanNoteInput.value = '';
+            elScanNoteInput.disabled = true;
+            elScanNoteInput.classList.add('bg-slate-100');
+            elScanNoteInput.classList.remove('bg-slate-50');
+            syncScanQtyUI(1);
+            elQuickQtyBtns.forEach(btn => btn.disabled = true);
+            elBtnCamBarcode.disabled = true;
+            elBtnSubmitBarcode.disabled = true;
+
+            elLocationItemsSection.classList.add('hidden');
+            updateStatsAndLocations();
+            elScanLocationInput.value = '';
+            elScanLocationInput.focus();
+        }
+
+        function incrementLotItem(it) {
+            if (!currentCounterName) {
+                openCounterNameModal();
+                return;
+            }
+            const addQty = Math.max(1, parseInt(elScanQtyInput.value, 10) || 1);
+            const noteText = normalizeCode(elScanNoteInput.value);
+            it.countedQty = (Number(it.countedQty) || 0) + addQty;
+            it.isCounted = true;
+            it.lastCountedBy = currentCounterName;
+            it.lastCountedAt = new Date().toISOString();
+            if (noteText) {
+                const existing = normalizeCode(it.note);
+                it.note = existing ? `${existing} | ${noteText}` : noteText;
+            }
+            lastScannedId = it.id;
+            saveDataDebounced();
+            playBeep('success');
+            showToast(`+${addQty} ${it.name} [Lot: ${it.lot}] โดย ${currentCounterName}${noteText ? ' • บันทึก Note แล้ว' : ''}`, 'success');
+            elScanBarcodeInput.value = '';
+            elScanNoteInput.value = '';
+            // คืนค่าช่องจำนวนกลับเป็น 1 อัตโนมัติทุกรอบหลังยิงเสร็จ
+            syncScanQtyUI(1);
+            elScanBarcodeInput.focus();
+            updateStatsAndLocations();
+            renderScanLocationItems();
+        }
+
+        function handleBarcodeScan(codeRaw) {
+            const code = normalizeCode(codeRaw).toUpperCase();
+            if (!code) return;
+            if (!activeLocation) {
+                selectLocation(code);
+                return;
+            }
+
+            const locUpper = normalizeCode(activeLocation).toUpperCase();
+            const matches = items.filter(i =>
+                normalizeCode(i.location).toUpperCase() === locUpper &&
+                (normalizeCode(i.barcode).toUpperCase() === code || normalizeCode(i.sku).toUpperCase() === code)
+            );
+
+            if (matches.length === 0) {
+                playBeep('error');
+                showToast(`ไม่พบ Barcode "${code}" ใน Location ${activeLocation}`, 'error');
+                elScanBarcodeInput.select();
+                return;
+            }
+
+            if (matches.length === 1) {
+                incrementLotItem(matches[0]);
+            } else {
+                // หากมีหลาย Lot ใน Location เดียวกัน ให้เลือก Lot ที่ EXP ใกล้ที่สุดก่อน (FEFO) แล้วนับทันทีโดยไม่ถาม
+                const sorted = [...matches].sort((a, b) => {
+                    return parseDateToSortable(a.exp).localeCompare(parseDateToSortable(b.exp));
+                });
+                incrementLotItem(sorted[0]);
+            }
+        }
+
+        function renderScanLocationItems() {
+            if (!activeLocation) {
+                elLocationItemsSection.classList.add('hidden');
+                return;
+            }
+            const locUpper = normalizeCode(activeLocation).toUpperCase();
+            const locItems = items.filter(i => normalizeCode(i.location).toUpperCase() === locUpper);
+            elLocationItemsSection.classList.remove('hidden');
+
+            const countedCount = locItems.filter(i => i.isCounted).length;
+            const total = locItems.length;
+            const pct = total > 0 ? Math.round((countedCount / total) * 100) : 0;
+
+            elLocHeaderCode.textContent = activeLocation;
+            elLocHeaderSub.textContent = `นับแล้ว ${countedCount} / ${total} แถว (Lot)`;
+            elLocProgressText.textContent = `${pct}%`;
+            elLocProgressBar.style.width = `${pct}%`;
+
+            elLocationItemsList.innerHTML = locItems.map(it => {
+                const isLast = it.id === lastScannedId;
+                return `
+                    <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition ${isLast ? 'scan-flash' : ''} ${it.isCounted ? 'bg-emerald-50/40' : 'hover:bg-slate-50'}">
+                        <div class="min-w-0 flex-1 space-y-1">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                ${it.isCounted
+                                    ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700"><i class="fa-solid fa-check"></i>นับแล้ว</span>`
+                                    : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500">ยังไม่นับ</span>`}
+                                <span class="font-mono text-xs font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">Lot: ${escapeHtml(it.lot || '-')}</span>
+                                ${getExpBadge(it.exp, it.expInDays)}
+                            </div>
+                            <h4 class="font-bold text-slate-900 text-sm">${escapeHtml(it.name)}</h4>
+                            <p class="font-mono text-xs text-slate-500">
+                                <i class="fa-solid fa-barcode mr-1"></i>${escapeHtml(it.barcode)} • SKU: ${escapeHtml(it.sku)} •
+                                <span class="text-slate-700 font-semibold">คงเหลือระบบ: ${Number(it.qty).toLocaleString('th-TH')}</span> (รวม: ${Number(it.totalQty).toLocaleString('th-TH')})
+                            </p>
+                            <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                                ${it.lastCountedBy ? `
+                                    <span class="text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-100 rounded-lg px-2 py-0.5 inline-flex items-center gap-1">
+                                        <i class="fa-solid fa-user text-[9px]"></i>
+                                        <span>นับล่าสุด: ${escapeHtml(it.lastCountedBy)}</span>
+                                    </span>
+                                ` : ''}
+                                ${it.note ? `
+                                    <span class="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200/70 rounded-lg px-2 py-0.5 inline-flex items-center gap-1.5">
+                                        <i class="fa-regular fa-note-sticky text-amber-500"></i>
+                                        <span>${escapeHtml(it.note)}</span>
+                                    </span>
+                                ` : ''}
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-3 shrink-0">
+                            <div class="text-center">
+                                <div class="text-[10px] text-slate-400">ส่วนต่าง</div>
+                                <div class="mt-0.5">${getDiffBadge(it.countedQty, it.qty, it.isCounted)}</div>
+                            </div>
+                            <div class="px-4 py-1.5 rounded-xl border ${it.isCounted ? 'bg-emerald-50 border-emerald-200/80' : 'bg-slate-50 border-slate-200/80'} text-center min-w-[5rem]">
+                                <div class="text-[10px] font-medium text-slate-500">นับได้รวม</div>
+                                <div class="text-lg font-bold ${it.isCounted ? 'text-emerald-700' : 'text-slate-700'} leading-tight">${Number(it.countedQty).toLocaleString('th-TH')}</div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // Summary 1: Barcode per Lot in Location + Total per Barcode
+            const lotMap = new Map();
+            const bcTotalMap = new Map();
+            let locGrandSys = 0;
+            let locGrandCounted = 0;
+            let locGrandIsCounted = false;
+
+            locItems.forEach(it => {
+                const bcNorm = normalizeCode(it.barcode);
+                const skuNorm = normalizeCode(it.sku) || '-';
+                const nameNorm = normalizeCode(it.name) || '-';
+                const lotNorm = normalizeCode(it.lot) || '-';
+                const qtyVal = Number(it.qty) || 0;
+                const countedVal = Number(it.countedQty) || 0;
+
+                const key = `${bcNorm}||${lotNorm}`;
+                if (!lotMap.has(key)) {
+                    lotMap.set(key, { barcode: bcNorm, sku: skuNorm, name: nameNorm, lot: lotNorm, sysQty: 0, countedQty: 0, isCounted: false });
+                }
+                const g = lotMap.get(key);
+                g.sysQty += qtyVal;
+                g.countedQty += countedVal;
+                if (it.isCounted) g.isCounted = true;
+
+                // รวมยอดตาม Barcode
+                if (!bcTotalMap.has(bcNorm)) {
+                    bcTotalMap.set(bcNorm, { barcode: bcNorm, sku: skuNorm, name: nameNorm, lotCount: 0, sysQty: 0, countedQty: 0, isCounted: false });
+                }
+                const bt = bcTotalMap.get(bcNorm);
+                bt.lotCount += 1;
+                bt.sysQty += qtyVal;
+                bt.countedQty += countedVal;
+                if (it.isCounted) bt.isCounted = true;
+
+                locGrandSys += qtyVal;
+                locGrandCounted += countedVal;
+                if (it.isCounted) locGrandIsCounted = true;
+            });
+
+            const lotRowsHtml = [...lotMap.values()].map(g => `
+                <tr>
+                    <td class="py-2.5 px-4 max-w-[240px]">
+                        <div class="font-mono font-semibold text-slate-800">${escapeHtml(g.barcode)}</div>
+                        <div class="font-mono text-[11px] text-slate-500">SKU: ${escapeHtml(g.sku)}</div>
+                        <div class="text-[11px] text-slate-700 truncate" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}</div>
+                    </td>
+                    <td class="py-2.5 px-4 font-mono text-indigo-700 whitespace-nowrap">${escapeHtml(g.lot)}</td>
+                    <td class="py-2.5 px-4 text-right font-semibold text-slate-700">${g.sysQty.toLocaleString('th-TH')}</td>
+                    <td class="py-2.5 px-4 text-right font-bold text-emerald-700">${g.countedQty.toLocaleString('th-TH')}</td>
+                    <td class="py-2.5 px-4 text-center">${getDiffBadge(g.countedQty, g.sysQty, g.isCounted)}</td>
+                </tr>
+            `).join('');
+
+            const bcTotalRowsHtml = [...bcTotalMap.values()].map(bt => `
+                <tr class="bg-blue-50/70 font-semibold border-t border-blue-100">
+                    <td class="py-2.5 px-4 max-w-[240px]">
+                        <div class="font-mono text-blue-900">${escapeHtml(bt.barcode)}</div>
+                        <div class="font-mono text-[11px] text-blue-700 font-normal">SKU: ${escapeHtml(bt.sku)}</div>
+                        <div class="text-[11px] text-blue-900 font-normal truncate" title="${escapeHtml(bt.name)}">${escapeHtml(bt.name)}</div>
+                    </td>
+                    <td class="py-2.5 px-4 text-blue-800 whitespace-nowrap">รวมทุก Lot (${bt.lotCount})</td>
+                    <td class="py-2.5 px-4 text-right text-blue-900">${bt.sysQty.toLocaleString('th-TH')}</td>
+                    <td class="py-2.5 px-4 text-right font-bold text-emerald-700">${bt.countedQty.toLocaleString('th-TH')}</td>
+                    <td class="py-2.5 px-4 text-center">${getDiffBadge(bt.countedQty, bt.sysQty, bt.isCounted)}</td>
+                </tr>
+            `).join('');
+
+            const grandTotalHtml = `
+                <tr class="bg-slate-100 font-bold border-t-2 border-slate-200">
+                    <td class="py-2.5 px-4 text-slate-900" colspan="2">รวมทั้งหมดใน Location (${locItems.length} แถว)</td>
+                    <td class="py-2.5 px-4 text-right text-slate-900">${locGrandSys.toLocaleString('th-TH')}</td>
+                    <td class="py-2.5 px-4 text-right text-emerald-700">${locGrandCounted.toLocaleString('th-TH')}</td>
+                    <td class="py-2.5 px-4 text-center">${getDiffBadge(locGrandCounted, locGrandSys, locGrandIsCounted)}</td>
+                </tr>
+            `;
+
+            elLocSummaryLotBody.innerHTML = lotRowsHtml + bcTotalRowsHtml + grandTotalHtml;
+
+            // Summary 2: EXP Dates in Location (sorted soonest first)
+            const expMap = new Map();
+            locItems.forEach(it => {
+                const key = it.exp || 'ไม่ระบุ EXP';
+                if (!expMap.has(key)) {
+                    expMap.set(key, { exp: key, expInDays: it.expInDays, qty: 0, lotCount: 0 });
+                }
+                const e = expMap.get(key);
+                e.qty += Number(it.qty) || 0;
+                e.lotCount += 1;
+            });
+            const sortedExps = [...expMap.values()].sort((a, b) => {
+                return parseDateToSortable(a.exp).localeCompare(parseDateToSortable(b.exp));
+            });
+            elLocSummaryExpList.innerHTML = sortedExps.map(e => `
+                <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                    <div>${getExpBadge(e.exp, e.expInDays)}</div>
+                    <div class="text-xs text-slate-600">
+                        <span class="font-bold text-slate-900">${e.qty.toLocaleString('th-TH')}</span> ชิ้น
+                        <span class="text-slate-400">(${e.lotCount} Lot)</span>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Camera Scanner
+        function openCameraScanner(target) {
+            if (typeof Html5Qrcode === 'undefined') {
+                showToast('ไม่พบไลบรารีกล้องสแกน', 'error');
+                return;
+            }
+            currentCameraTarget = target;
+            elCameraModalTitle.textContent = target === 'location' ? 'สแกน Location ด้วยกล้อง' : 'สแกน Barcode สินค้าด้วยกล้อง';
+            elCameraStatusText.textContent = 'กำลังเปิดกล้อง...';
+            elCameraModal.classList.remove('hidden');
+            elCameraModal.classList.add('flex');
+
+            html5QrCode = new Html5Qrcode('cameraReader');
+            html5QrCode.start(
+                { facingMode: 'environment' },
+                { fps: 10, qrbox: { width: 240, height: 140 } },
+                (decodedText) => {
+                    closeCameraScanner();
+                    if (currentCameraTarget === 'location') selectLocation(decodedText);
+                    else handleBarcodeScan(decodedText);
+                },
+                () => {}
+            ).then(() => {
+                elCameraStatusText.textContent = 'นำบาร์โค้ดหรือ QR Code มาไว้ในกรอบ';
+            }).catch(() => {
+                elCameraStatusText.textContent = 'ไม่สามารถเปิดกล้องได้ กรุณาตรวจสอบสิทธิ์การเข้าถึงกล้อง';
+            });
+        }
+
+        function closeCameraScanner() {
+            if (html5QrCode) {
+                html5QrCode.stop().then(() => {
+                    html5QrCode.clear();
+                    html5QrCode = null;
+                }).catch(() => { html5QrCode = null; });
+            }
+            elCameraModal.classList.add('hidden');
+            elCameraModal.classList.remove('flex');
+        }
+
+        // Excel Import / Export / Template
+        function formatExcelDate(val) {
+            if (val === undefined || val === null || val === '') return '';
+            const num = typeof val === 'number' ? val : (/^\d{5}$/.test(String(val).trim()) ? Number(val) : NaN);
+            if (!isNaN(num) && num > 20000 && num < 60000) {
+                const d = new Date((num - 25569) * 86400 * 1000);
+                if (!isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+            }
+            return normalizeCode(val);
+        }
+
+        function normalizeRow(row, idx) {
+            const pick = (keys, fallback = '') => {
+                for (const k of keys) {
+                    if (row[k] !== undefined && row[k] !== null && normalizeCode(row[k]) !== '') {
+                        return row[k];
+                    }
+                }
+                return fallback;
+            };
+            const location = normalizeCode(pick(['Location', 'location', 'ที่เก็บ'], ''));
+            const barcode = normalizeCode(pick(['Barcode', 'barcode', 'บาร์โค้ด'], ''));
+            const sku = normalizeCode(pick(['SKU', 'sku', 'รหัสสินค้า'], ''));
+            const name = normalizeCode(pick(['สินค้า', 'Name', 'name', 'ชื่อสินค้า'], ''));
+            if (!location && !barcode && !name) return null;
+
+            const qty = Math.max(0, Number(pick(['คงเหลือ', 'Stock', 'stock', 'qty'], 0)) || 0);
+            const totalQty = Math.max(0, Number(pick(['คงเหลือรวม', 'TotalQty'], qty)) || qty);
+
+            return {
+                id: `row-${Date.now()}-${idx}`,
+                sku: sku || barcode,
+                name: name || sku || barcode,
+                barcode: barcode || sku,
+                organization: normalizeCode(pick(['Organization'], '')),
+                omsConsole: normalizeCode(pick(['OMS Console'], '')),
+                warehouse: normalizeCode(pick(['Warehouse'], '')),
+                location: location || 'UNASSIGNED',
+                lot: normalizeCode(pick(['Lot', 'lot'], '-')) || '-',
+                status: normalizeCode(pick(['สถานะ', 'status'], '')),
+                totalQty,
+                reservedQty: Math.max(0, Number(pick(['จอง(กำลังหยิบ)'], 0)) || 0),
+                qty,
+                firstReceived: formatExcelDate(pick(['รับเข้าครั้งแรก'], '')),
+                daysInWh: pick(['อยู่ในคลังมา (วัน)'], ''),
+                mfg: formatExcelDate(pick(['MFG'], '')),
+                exp: formatExcelDate(pick(['EXP', 'exp'], '')),
+                expInDays: pick(['หมดอายุใน (วัน)'], ''),
+                countedQty: 0,
+                isCounted: false,
+                note: ''
+            };
+        }
+
+        function exportToExcel() {
+            if (items.length === 0) {
+                showToast('ไม่มีข้อมูลสำหรับส่งออก', 'error');
+                return;
+            }
+            const rows = items.map(i => ({
+                Location: i.location || '',
+                Barcode: i.barcode || '',
+                SKU: i.sku || '',
+                Lot: i.lot || '-',
+                'สินค้า': i.name || '',
+                'EXP': i.exp || '',
+                'หมดอายุใน (วัน)': i.expInDays !== undefined && i.expInDays !== null ? i.expInDays : '',
+                'คงเหลือ (ระบบ)': Number(i.qty) || 0,
+                'นับได้จริง': Number(i.countedQty) || 0,
+                'ส่วนต่าง (Diff)': i.isCounted ? ((Number(i.countedQty) || 0) - (Number(i.qty) || 0)) : '',
+                'ผู้นับ': i.lastCountedBy || '',
+                'หมายเหตุ / Note': i.note || ''
+            }));
+            const ws = XLSX.utils.json_to_sheet(rows);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'StockCount');
+            XLSX.writeFile(wb, `lot-stock-count-${new Date().toISOString().slice(0, 10)}.xlsx`);
+            showToast('ส่งออกไฟล์ Excel (.xlsx) เรียบร้อยแล้ว', 'success');
+        }
+
+        function downloadTemplateExcel() {
+            const sampleRows = SAMPLE_DATA.slice(0, 3).map(i => ({
+                'SKU': i.sku, 'สินค้า': i.name, 'Barcode': i.barcode,
+                'Organization': i.organization, 'OMS Console': i.omsConsole, 'Warehouse': i.warehouse,
+                'Location': i.location, 'Lot': i.lot, 'สถานะ': i.status,
+                'คงเหลือรวม': i.totalQty, 'จอง(กำลังหยิบ)': i.reservedQty, 'คงเหลือ': i.qty,
+                'รับเข้าครั้งแรก': i.firstReceived, 'อยู่ในคลังมา (วัน)': i.daysInWh,
+                'MFG': i.mfg, 'EXP': i.exp, 'หมดอายุใน (วัน)': i.expInDays
+            }));
+            const ws = XLSX.utils.json_to_sheet(sampleRows);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Lots');
+            XLSX.writeFile(wb, 'cycle-count-template.xlsx');
+            showToast('ดาวน์โหลด cycle-count-template.xlsx เรียบร้อยแล้ว', 'info');
+        }
+
+        function openImportModal() {
+            pendingImportItems = [];
+            elExcelFileInput.value = '';
+            elImportLoadingHint.textContent = 'รองรับไฟล์ขนาดใหญ่ 20,000+ แถว';
+            elImportStepSelect.classList.remove('hidden');
+            elImportStepConfirm.classList.add('hidden');
+            elImportModal.classList.remove('hidden');
+            elImportModal.classList.add('flex');
+        }
+
+        function closeImportModal() {
+            elImportModal.classList.add('hidden');
+            elImportModal.classList.remove('flex');
+            pendingImportItems = [];
+            elExcelFileInput.value = '';
+        }
+
+        function applyImport(mode) {
+            if (pendingImportItems.length === 0) return;
+            if (mode === 'replace') {
+                items = pendingImportItems;
+                resetActiveLocation();
+                showToast(`แทนที่ข้อมูลเรียบร้อย (${items.length.toLocaleString('th-TH')} แถว)`, 'success');
+            } else {
+                const indexMap = new Map();
+                items.forEach((it, idx) => {
+                    const key = `${normalizeCode(it.location).toUpperCase()}||${normalizeCode(it.barcode).toUpperCase()}||${normalizeCode(it.lot).toUpperCase()}`;
+                    indexMap.set(key, idx);
+                });
+                let added = 0;
+                let updated = 0;
+                pendingImportItems.forEach(newItem => {
+                    const key = `${normalizeCode(newItem.location).toUpperCase()}||${normalizeCode(newItem.barcode).toUpperCase()}||${normalizeCode(newItem.lot).toUpperCase()}`;
+                    if (indexMap.has(key)) {
+                        const i = indexMap.get(key);
+                        items[i] = {
+                            ...newItem,
+                            id: items[i].id,
+                            countedQty: Number(items[i].countedQty) || 0,
+                            isCounted: Boolean(items[i].isCounted),
+                            lastCountedBy: items[i].lastCountedBy || '',
+                            lastCountedAt: items[i].lastCountedAt || '',
+                            note: items[i].note || ''
+                        };
+                        updated++;
+                    } else {
+                        indexMap.set(key, items.length);
+                        items.push(newItem);
+                        added++;
+                    }
+                });
+                showToast(`นำเข้าสำเร็จ: เพิ่มใหม่ ${added.toLocaleString('th-TH')}, อัปเดต ${updated.toLocaleString('th-TH')}`, 'success');
+            }
+            saveDataDebounced();
+            updateStatsAndLocations();
+            applyFilterAndRender(true);
+            closeImportModal();
+        }
+
+        // Event Listeners
+        document.getElementById('btnOpenScanMode').addEventListener('click', () => switchView('scan'));
+        document.getElementById('btnBackToList').addEventListener('click', () => switchView('list'));
+        elBtnTabListMobile.addEventListener('click', () => switchView('list'));
+        elBtnTabScanMobile.addEventListener('click', () => switchView('scan'));
+
+        document.getElementById('formScanLocation').addEventListener('submit', (e) => {
+            e.preventDefault();
+            selectLocation(elScanLocationInput.value);
+        });
+        document.getElementById('formScanBarcode').addEventListener('submit', (e) => {
+            e.preventDefault();
+            handleBarcodeScan(elScanBarcodeInput.value);
+        });
+        elScanQtyInput.addEventListener('input', (e) => {
+            const val = parseInt(e.target.value, 10);
+            if (!isNaN(val) && val >= 1) {
+                elBtnSubmitBarcode.textContent = `+${val}`;
+                elQuickQtyBtns.forEach(btn => {
+                    const isActive = Number(btn.dataset.qty) === val;
+                    btn.className = isActive
+                        ? 'quick-qty-btn px-2.5 py-1 rounded-lg text-xs font-bold border transition bg-emerald-600 text-white border-emerald-600 disabled:opacity-40 disabled:cursor-not-allowed'
+                        : 'quick-qty-btn px-2.5 py-1 rounded-lg text-xs font-bold border transition bg-slate-50 text-slate-600 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed';
+                });
+            }
+        });
+        elScanQtyInput.addEventListener('blur', (e) => syncScanQtyUI(e.target.value));
+        elQuickQtyBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                syncScanQtyUI(btn.dataset.qty);
+                elScanBarcodeInput.focus();
+            });
+        });
+        elQuickLocationChips.addEventListener('click', (e) => {
+            const btn = e.target.closest('.quick-loc-chip');
+            if (btn && btn.dataset.loc) {
+                selectLocation(btn.dataset.loc);
+            }
+        });
+        elBtnChangeLocation.addEventListener('click', resetActiveLocation);
+        document.getElementById('btnCamLocation').addEventListener('click', () => openCameraScanner('location'));
+        elBtnCamBarcode.addEventListener('click', () => openCameraScanner('barcode'));
+        document.getElementById('btnCloseCameraModal').addEventListener('click', closeCameraScanner);
+
+        document.getElementById('btnExportExcel').addEventListener('click', exportToExcel);
+        document.getElementById('btnDownloadTemplate').addEventListener('click', downloadTemplateExcel);
+        document.getElementById('btnOpenImportModal').addEventListener('click', openImportModal);
+        document.getElementById('btnCloseImportModal').addEventListener('click', closeImportModal);
+        document.getElementById('btnCancelImportSelect').addEventListener('click', closeImportModal);
+        document.getElementById('btnCancelImportConfirm').addEventListener('click', closeImportModal);
+        document.getElementById('btnBackImportStep').addEventListener('click', openImportModal);
+        document.getElementById('btnImportMerge').addEventListener('click', () => applyImport('merge'));
+        document.getElementById('btnImportReplace').addEventListener('click', () => applyImport('replace'));
+
+        elExcelFileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            elImportLoadingHint.textContent = 'กำลังอ่านไฟล์ Excel กรุณารอสักครู่...';
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                setTimeout(() => {
+                    try {
+                        const data = new Uint8Array(ev.target.result);
+                        const wb = XLSX.read(data, { type: 'array' });
+                        const sheetName = wb.SheetNames.includes('Lots') ? 'Lots' : wb.SheetNames[0];
+                        const rawRows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '' });
+                        const parsed = [];
+                        for (let i = 0; i < rawRows.length; i++) {
+                            const norm = normalizeRow(rawRows[i], i);
+                            if (norm) parsed.push(norm);
+                        }
+                        if (parsed.length === 0) {
+                            showToast('ไม่พบข้อมูลสินค้าที่ถูกต้องในไฟล์', 'error');
+                            elImportLoadingHint.textContent = 'รองรับไฟล์ขนาดใหญ่ 20,000+ แถว';
+                            return;
+                        }
+                        pendingImportItems = parsed;
+                        elImportFileName.textContent = `ไฟล์: ${file.name} (Sheet: ${sheetName})`;
+                        elImportRowCount.textContent = parsed.length.toLocaleString('th-TH');
+                        elImportStepSelect.classList.add('hidden');
+                        elImportStepConfirm.classList.remove('hidden');
+                    } catch (err) {
+                        console.error(err);
+                        showToast('อ่านไฟล์ไม่สำเร็จ กรุณาตรวจสอบรูปแบบไฟล์', 'error');
+                        elImportLoadingHint.textContent = 'รองรับไฟล์ขนาดใหญ่ 20,000+ แถว';
+                    }
+                }, 30);
+            };
+            reader.readAsArrayBuffer(file);
+        });
+
+        // Reset Modal
+        document.getElementById('btnOpenResetModal').addEventListener('click', () => {
+            elResetModal.classList.remove('hidden');
+            elResetModal.classList.add('flex');
+        });
+        document.getElementById('btnCloseResetModal').addEventListener('click', () => {
+            elResetModal.classList.add('hidden');
+            elResetModal.classList.remove('flex');
+        });
+        document.getElementById('btnResetZero').addEventListener('click', () => {
+            items.forEach(i => {
+                i.countedQty = 0;
+                i.isCounted = false;
+                i.lastCountedBy = '';
+                i.lastCountedAt = '';
+                i.note = '';
+            });
+            lastScannedId = null;
+            saveDataDebounced();
+            updateStatsAndLocations();
+            applyFilterAndRender(false);
+            if (!elViewScan.classList.contains('hidden')) renderScanLocationItems();
+            elResetModal.classList.add('hidden');
+            elResetModal.classList.remove('flex');
+            showToast('รีเซ็ตยอดนับได้และหมายเหตุทั้งหมดแล้ว', 'info');
+        });
+        document.getElementById('btnResetSample').addEventListener('click', () => {
+            items = SAMPLE_DATA.map(i => ({ ...i }));
+            resetActiveLocation();
+            saveDataDebounced();
+            updateStatsAndLocations();
+            applyFilterAndRender(true);
+            elResetModal.classList.add('hidden');
+            elResetModal.classList.remove('flex');
+            showToast('คืนค่าข้อมูลตัวอย่างเริ่มต้นแล้ว', 'success');
+        });
+
+        // Search & Filters
+        let searchTimer = null;
+        elSearchInput.addEventListener('input', (e) => {
+            currentSearch = e.target.value;
+            elBtnClearSearch.classList.toggle('hidden', !currentSearch);
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(() => applyFilterAndRender(true), 150);
+        });
+        elBtnClearSearch.addEventListener('click', () => {
+            elSearchInput.value = '';
+            currentSearch = '';
+            elBtnClearSearch.classList.add('hidden');
+            applyFilterAndRender(true);
+        });
+
+        document.querySelectorAll('.filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                currentStatus = btn.dataset.status;
+                document.querySelectorAll('.filter-btn').forEach(b => {
+                    b.className = b.dataset.status === currentStatus
+                        ? 'filter-btn shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-blue-600 text-white shadow-sm transition'
+                        : 'filter-btn shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
+                });
+                applyFilterAndRender(true);
+            });
+        });
+
+        elBtnPrevPage.addEventListener('click', () => {
+            if (currentPage > 1) {
+                currentPage--;
+                renderPage();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+        });
+        elBtnNextPage.addEventListener('click', () => {
+            const totalPages = Math.ceil(filteredItems.length / PAGE_SIZE);
+            if (currentPage < totalPages) {
+                currentPage++;
+                renderPage();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+        });
+
+        // Backdrop close modals
+        [elImportModal, elResetModal, elCameraModal].forEach(modal => {
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) {
+                    if (modal === elImportModal) closeImportModal();
+                    else if (modal === elCameraModal) closeCameraScanner();
+                    else {
+                        modal.classList.add('hidden');
+                        modal.classList.remove('flex');
+                    }
+                }
+            });
+        });
+
+        // Counter Name Form Events
+        if (elFormCounterName) {
+            elFormCounterName.addEventListener('submit', (e) => {
+                e.preventDefault();
+                if (setCounterName(elCounterNameInput.value)) {
+                    showToast(`ยินดีต้อนรับคุณ ${currentCounterName}`, 'success');
+                }
+            });
+        }
+        if (elBtnChangeCounterName) {
+            elBtnChangeCounterName.addEventListener('click', openCounterNameModal);
+        }
+
+        // Custom Logo Upload (persists in localStorage)
+        const elLogoImg = document.getElementById('appLogoImg');
+        const elLogoInput = document.getElementById('logoFileInput');
+        try {
+            const savedLogo = localStorage.getItem('cycle_count_custom_logo');
+            if (savedLogo && elLogoImg) elLogoImg.src = savedLogo;
+        } catch (e) {}
+
+        if (elLogoInput && elLogoImg) {
+            elLogoInput.addEventListener('change', (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    const dataUrl = ev.target.result;
+                    elLogoImg.src = dataUrl;
+                    try {
+                        localStorage.setItem('cycle_count_custom_logo', dataUrl);
+                        showToast('เปลี่ยนรูปโลโก้เรียบร้อยแล้ว', 'success');
+                    } catch (err) {
+                        showToast('เปลี่ยนรูปโลโก้แล้ว (ไฟล์ใหญ่เกินกว่าจะบันทึกถาวร)', 'info');
+                    }
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // Init App
+        (async function init() {
+            await loadData();
+            updateStatsAndLocations();
+            applyFilterAndRender(true);
+            openCounterNameModal();
+        })();
+
+        // Expose bridge for Real-time Cloud Sync module
+        window.__CycleCountApp = {
+            getItems: () => items,
+            applyRemoteItems: (remoteItems) => {
+                if (!Array.isArray(remoteItems)) return;
+                items = remoteItems;
+                updateStatsAndLocations();
+                if (!elViewScan.classList.contains('hidden')) {
+                    renderScanLocationItems();
+                } else {
+                    applyFilterAndRender(false);
+                }
+                // Cache locally in IndexedDB as well
+                openDB().then(db => {
+                    const tx = db.transaction(STORE_NAME, 'readwrite');
+                    tx.objectStore(STORE_NAME).put(items, 'items');
+                }).catch(() => {});
+            },
+            enableCloudSync: (pushFn, uid) => {
+                cloudSyncEnabled = true;
+                cloudPushHandler = pushFn;
+                cloudUserId = uid;
+                setSyncStatus('online', 'ซิงก์เรียลไทม์พร้อมใช้งาน');
+                if (elUserIdDisplay && uid) {
+                    elUserIdDisplay.textContent = `รหัสผู้ใช้งาน (User ID): ${uid}`;
+                    elUserIdDisplay.classList.remove('hidden');
+                }
+            },
+            setSyncStatus
+        };
+    </script>
+
+    <!-- Real-time Multi-user Sync (Firebase Firestore) -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // วางค่า firebaseConfig จาก Firebase Console ตรงนี้เพื่อใช้งานพร้อมกันบน GitHub Pages
+        const MANUAL_FIREBASE_CONFIG = {
+            apiKey: "AIzaSyCFU6Vgxtw3bOEOSVn6UiX6-9ByAPf1VV0",
+            authDomain: "cyeclecount.firebaseapp.com",
+            databaseURL: "https://cyeclecount-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "cyeclecount",
+            storageBucket: "cyeclecount.firebasestorage.app",
+            messagingSenderId: "1011899862808",
+            appId: "1:1011899862808:web:8789841d8f1ac88c45186d",
+            measurementId: "G-F0XC5YVWD9"
+        };
+
+        (async function initCloudSync() {
+            const appBridge = window.__CycleCountApp;
+            if (!appBridge) return;
+
+            const hasEnvConfig = typeof __firebase_config !== 'undefined' && __firebase_config;
+            const firebaseConfig = hasEnvConfig ? JSON.parse(__firebase_config) : MANUAL_FIREBASE_CONFIG;
+
+            if (!firebaseConfig) {
+                appBridge.setSyncStatus('offline', 'โหมดออฟไลน์ (ยังไม่ได้ใส่ Firebase Config)');
+                return;
+            }
+
+            try {
+                const appId = typeof __app_id !== 'undefined' ? __app_id : 'cycle-count-web';
+                const app = initializeApp(firebaseConfig);
+                const auth = getAuth(app);
+                const db = getFirestore(app);
+
+                // RULE 3: Authenticate FIRST before any Firestore operation
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                const user = auth.currentUser;
+                if (!user) {
+                    appBridge.setSyncStatus('offline', 'ไม่ได้เชื่อมต่อ');
+                    return;
+                }
+
+                const userId = user.uid;
+                const sharedDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'cycle_count_shared', 'active_session');
+                let lastAppliedUpdatedAt = 0;
+                let lastPushedByMe = '';
+
+                const pushToCloud = async (currentItems) => {
+                    if (!auth.currentUser) return;
+                    const payloadId = `${userId}-${Date.now()}`;
+                    lastPushedByMe = payloadId;
+                    appBridge.setSyncStatus('syncing', 'กำลังซิงก์...');
+                    const serialized = JSON.stringify(currentItems);
+                    await setDoc(sharedDocRef, {
+                        itemsJson: serialized,
+                        updatedAt: Date.now(),
+                        updatedBy: userId,
+                        payloadId
+                    });
+                    appBridge.setSyncStatus('online', 'ซิงก์เรียลไทม์พร้อมใช้งาน');
+                };
+
+                appBridge.enableCloudSync(pushToCloud, userId);
+
+                // Subscribe to real-time updates for all users
+                onSnapshot(
+                    sharedDocRef,
+                    (snapshot) => {
+                        if (!snapshot.exists()) {
+                            // Initialize cloud document with current local items if empty
+                            const current = appBridge.getItems();
+                            if (Array.isArray(current) && current.length > 0) {
+                                pushToCloud(current).catch(err => console.warn('Initial push failed:', err));
+                            }
+                            return;
+                        }
+                        const data = snapshot.data();
+                        if (!data || data.payloadId === lastPushedByMe) return;
+                        if (data.updatedAt && data.updatedAt <= lastAppliedUpdatedAt) return;
+                        lastAppliedUpdatedAt = data.updatedAt || Date.now();
+
+                        try {
+                            const remoteItems = JSON.parse(data.itemsJson || '[]');
+                            if (Array.isArray(remoteItems)) {
+                                appBridge.applyRemoteItems(remoteItems);
+                                appBridge.setSyncStatus('online', 'อัปเดตข้อมูลล่าสุดจากทีมแล้ว');
+                                setTimeout(() => {
+                                    appBridge.setSyncStatus('online', 'ซิงก์เรียลไทม์พร้อมใช้งาน');
+                                }, 1800);
+                            }
+                        } catch (parseErr) {
+                            console.error('Failed to parse remote items:', parseErr);
+                        }
+                    },
+                    (error) => {
+                        console.error('onSnapshot error:', error);
+                        appBridge.setSyncStatus('offline', 'ซิงก์ขัดข้อง');
+                    }
+                );
+            } catch (err) {
+                console.error('Cloud sync init error:', err);
+                appBridge.setSyncStatus('offline', 'โหมดออฟไลน์');
+            }
+        })();
+    </script>
+</body>
+</html>
