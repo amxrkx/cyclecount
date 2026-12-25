@@ -95,7 +95,8 @@
                         <i class="fa-solid fa-user-pen text-indigo-600"></i>
                         <span id="headerCounterName">ผู้นับ: -</span>
                     </button>
-                    <button id="btnOpenScanMode" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 active:scale-[0.98] transition shadow-sm">
+                    <select id="brandFilter" aria-label="เลือกแบรนด์" style="display:none" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold"></select>
+                <button id="btnOpenScanMode" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 active:scale-[0.98] transition shadow-sm">
                         <i class="fa-solid fa-barcode"></i>
                         <span>สแกนนับสต็อก</span>
                     </button>
@@ -115,6 +116,16 @@
             </div>
         </div>
     </header>
+    <div class="max-w-7xl mx-auto w-full px-4 pt-4">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <div class="flex items-baseline justify-between gap-3">
+                <span class="text-sm font-semibold text-slate-600">ความคืบหน้าการนับ</span>
+                <span id="progressPct" class="text-2xl font-bold text-emerald-600">0%</span>
+            </div>
+            <div class="mt-2 h-3 rounded-full bg-slate-100 overflow-hidden"><div id="progressBar" class="h-full bg-emerald-500 transition-all" style="width:0%"></div></div>
+            <p id="progressText" class="mt-1.5 text-xs text-slate-500"></p>
+        </div>
+    </div>
 
     <!-- Main Content -->
     <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 flex-1">
@@ -458,7 +469,7 @@
                 <p class="text-xs text-slate-500 leading-relaxed">
                     รองรับไฟล์ <span class="font-semibold text-slate-700">.xlsx, .xls, .csv</span> ตามโครงสร้างรายงานจริง เช่น:<br>
                     <code class="text-[10px] bg-slate-100 px-2 py-1 rounded text-slate-700 mt-1 inline-block leading-relaxed">
-                        SKU, สินค้า, Barcode, Location, Lot, สถานะ, คงเหลือรวม, จอง(กำลังหยิบ), คงเหลือ, MFG, EXP, หมดอายุใน (วัน)
+                        Brand, SKU, สินค้า, Barcode, Location, Lot, สถานะ, คงเหลือรวม, จอง(กำลังหยิบ), คงเหลือ, MFG, EXP, หมดอายุใน (วัน)
                     </code>
                 </p>
 
@@ -937,24 +948,51 @@
         }
 
         // Stats & Location Suggestions
+        let currentBrand = '';
+        function inBrand(i) { return !currentBrand || (i.brand || '') === currentBrand; }
+        function renderBrandOptions() {
+            const sel = document.getElementById('brandFilter');
+            const brands = [...new Set(items.map(i => i.brand).filter(Boolean))].sort();
+            if (!brands.includes(currentBrand)) currentBrand = '';
+            sel.replaceChildren(new Option('ทุกแบรนด์', ''), ...brands.map(b => new Option(b, b)));
+            sel.value = currentBrand;
+            sel.style.display = brands.length ? '' : 'none';
+        }
+        document.getElementById('brandFilter').addEventListener('change', e => {
+            currentBrand = e.target.value;
+            updateStatsAndLocations();
+            applyFilterAndRender(true);
+            if (!elViewScan.classList.contains('hidden')) renderScanLocationItems();
+        });
+
         function updateStatsAndLocations() {
+            renderBrandOptions();
+            const shown = items.filter(inBrand);
             const locSet = new Set();
             const bcSet = new Set();
             let totalSys = 0;
             let countedRows = 0;
 
-            for (let i = 0; i < items.length; i++) {
-                const it = items[i];
+            for (let i = 0; i < shown.length; i++) {
+                const it = shown[i];
                 if (it.location) locSet.add(it.location);
                 if (it.barcode) bcSet.add(it.barcode);
                 totalSys += Number(it.qty) || 0;
                 if (it.isCounted) countedRows++;
             }
 
-            elStatTotalRows.textContent = items.length.toLocaleString('th-TH');
+            elStatTotalRows.textContent = shown.length.toLocaleString('th-TH');
             elStatTotalLocs.textContent = locSet.size.toLocaleString('th-TH');
             elStatUniqueBarcodes.textContent = bcSet.size.toLocaleString('th-TH');
             elStatTotalSysQty.textContent = totalSys.toLocaleString('th-TH');
+            // ปัดลง เพื่อไม่ให้ขึ้น 100% ก่อนนับครบ และยอดเกินของแถวหนึ่งไม่ชดเชยแถวอื่น
+            const pct = (n, d) => d > 0 ? Math.floor(n * 100 / d) : 0;
+            const doneQty = shown.reduce((s, i) => s + Math.min(Number(i.countedQty) || 0, Number(i.qty) || 0), 0);
+            const rowPct = pct(countedRows, shown.length);
+            document.getElementById('progressPct').textContent = `${rowPct}%`;
+            document.getElementById('progressBar').style.width = `${rowPct}%`;
+            document.getElementById('progressText').textContent =
+                `นับแล้ว ${countedRows.toLocaleString('th-TH')} จาก ${shown.length.toLocaleString('th-TH')} แถว • ตามจำนวนชิ้น ${pct(doneQty, totalSys)}% (${doneQty.toLocaleString('th-TH')} / ${totalSys.toLocaleString('th-TH')})`;
             elStatCountedRows.textContent = `(นับแล้ว ${countedRows.toLocaleString('th-TH')} แถว)`;
 
             const sortedLocs = [...locSet].sort();
@@ -995,6 +1033,7 @@
             const q = currentSearch.toLowerCase().trim();
 
             filteredItems = items.filter(it => {
+                if (!inBrand(it)) return false;
                 if (currentStatus === 'counted' && !it.isCounted) return false;
                 if (currentStatus === 'uncounted' && it.isCounted) return false;
                 if (currentStatus === 'diff' && (!it.isCounted || (it.countedQty - it.qty) === 0)) return false;
@@ -1273,6 +1312,12 @@
                 (normalizeCode(i.barcode).toUpperCase() === code || normalizeCode(i.sku).toUpperCase() === code)
             );
 
+            if (matches.length && !matches.some(inBrand)) {
+                playBeep('error');
+                showToast(`สินค้านี้เป็นแบรนด์ ${matches[0].brand || 'ไม่ระบุ'} กรุณาเปลี่ยนตัวเลือกแบรนด์`, 'error');
+                elScanBarcodeInput.value = '';
+                return;
+            }
             if (matches.length === 0) {
                 playBeep('error');
                 showToast(`ไม่พบ Barcode "${code}" ใน Location ${activeLocation}`, 'error');
@@ -1281,11 +1326,11 @@
             }
 
             if (!currentCounterName) { openCounterNameModal(); return; }
-            const sorted = [...matches].sort((x, y) => parseDateToSortable(x.exp).localeCompare(parseDateToSortable(y.exp)));
+            const sorted = matches.filter(inBrand).sort((x, y) => parseDateToSortable(x.exp).localeCompare(parseDateToSortable(y.exp)));
             const note = normalizeCode(elScanNoteInput.value);
             const plan = allocateFefo(sorted, syncScanQtyUI(elScanQtyInput.value));
             plan.forEach(([it, n], idx) => incrementLotItem(it, n, idx === 0 ? note : ''));
-            if (matches.reduce((s, i) => s + Number(i.countedQty) - Number(i.qty), 0) > 0) {
+            if (sorted.reduce((s, i) => s + Number(i.countedQty) - Number(i.qty), 0) > 0) {
                 showToast('ยอดนับเกินยอดในระบบ', 'error');
             }
         }
@@ -1296,7 +1341,7 @@
                 return;
             }
             const locUpper = normalizeCode(activeLocation).toUpperCase();
-            const locItems = items.filter(i => normalizeCode(i.location).toUpperCase() === locUpper);
+            const locItems = items.filter(i => inBrand(i) && normalizeCode(i.location).toUpperCase() === locUpper);
             elLocationItemsSection.classList.remove('hidden');
 
             const countedCount = locItems.filter(i => i.isCounted).length;
@@ -1533,6 +1578,7 @@
             return {
                 id: `row-${Date.now()}-${idx}`,
                 sku: sku || barcode,
+                brand: normalizeCode(pick(['Brand', 'brand', 'BRAND', 'แบรนด์', 'ยี่ห้อ'], '')),
                 name: name || sku || barcode,
                 barcode: barcode || sku,
                 organization: normalizeCode(pick(['Organization'], '')),
@@ -1560,7 +1606,8 @@
                 showToast('ไม่มีข้อมูลสำหรับส่งออก', 'error');
                 return;
             }
-            const rows = items.map(i => ({
+            const rows = items.filter(inBrand).map(i => ({
+                Brand: i.brand || '',
                 Location: i.location || '',
                 Barcode: i.barcode || '',
                 SKU: i.sku || '',
@@ -1577,13 +1624,13 @@
             const ws = XLSX.utils.json_to_sheet(rows);
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, 'StockCount');
-            XLSX.writeFile(wb, `lot-stock-count-${new Date().toISOString().slice(0, 10)}.xlsx`);
+            XLSX.writeFile(wb, `lot-stock-count-${currentBrand ? currentBrand.replace(/[\\/:*?"<>|]/g, '_') + '-' : ''}${new Date().toISOString().slice(0, 10)}.xlsx`);
             showToast('ส่งออกไฟล์ Excel (.xlsx) เรียบร้อยแล้ว', 'success');
         }
 
         function downloadTemplateExcel() {
             const sampleRows = SAMPLE_DATA.slice(0, 3).map(i => ({
-                'SKU': i.sku, 'สินค้า': i.name, 'Barcode': i.barcode,
+                'Brand': 'ตัวอย่างแบรนด์', 'SKU': i.sku, 'สินค้า': i.name, 'Barcode': i.barcode,
                 'Organization': i.organization, 'OMS Console': i.omsConsole, 'Warehouse': i.warehouse,
                 'Location': i.location, 'Lot': i.lot, 'สถานะ': i.status,
                 'คงเหลือรวม': i.totalQty, 'จอง(กำลังหยิบ)': i.reservedQty, 'คงเหลือ': i.qty,
