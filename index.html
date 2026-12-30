@@ -363,7 +363,7 @@
                             class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 focus:bg-white focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20 outline-none text-xs sm:text-sm text-slate-700 placeholder:text-slate-400 transition disabled:cursor-not-allowed">
                     </div>
                     <p class="text-xs text-slate-400">
-                        ยิง Barcode แล้วระบบจะบวกตามจำนวนที่กำหนดทันที และคืนค่ากลับเป็น 1 ทุกรอบ (หากมีหลาย Lot จะเลือก Lot ที่ EXP ใกล้ที่สุด/FEFO อัตโนมัติ)
+                        ยิง Barcode แล้วระบบจะบวกตามจำนวนที่กำหนดทันที และคืนค่ากลับเป็น 1 ทุกรอบ (หากมีหลาย Lot จะเติม Lot ที่ EXP ใกล้ที่สุดจนครบก่อน แล้วข้ามไป Lot ถัดไป)
                     </p>
                 </div>
             </div>
@@ -446,7 +446,6 @@
     <!-- Footer -->
     <footer class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 text-center text-xs text-slate-400 space-y-1">
         <div>บันทึกข้อมูลอัตโนมัติและซิงก์แบบเรียลไทม์ (Real-time Sync) รองรับการใช้งานพร้อมกันหลายคน</div>
-        <div id="userIdDisplay" class="hidden text-[11px] font-mono text-slate-400"></div>
     </footer>
 
     <!-- Modal: Import Excel / CSV -->
@@ -547,10 +546,6 @@
                     <div class="font-semibold text-sm text-amber-900"><i class="fa-solid fa-0 mr-2"></i>รีเซ็ตยอดนับได้จริงทั้งหมดเป็น 0</div>
                     <div class="text-xs text-amber-700 mt-0.5">เก็บรายการสินค้า, Lot, EXP และยอดระบบเดิมไว้ครบ</div>
                 </button>
-                <button id="btnResetSample" class="w-full text-left p-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 transition">
-                    <div class="font-semibold text-sm text-slate-800"><i class="fa-solid fa-rotate mr-2"></i>คืนค่าข้อมูลตัวอย่างเริ่มต้น</div>
-                    <div class="text-xs text-slate-500 mt-0.5">โหลดข้อมูลตัวอย่างโครงสร้างจริง (3 Location)</div>
-                </button>
             </div>
         </div>
     </div>
@@ -586,50 +581,6 @@
         const STORE_NAME = 'lots_store';
         const PAGE_SIZE = 50;
 
-        // ข้อมูลตั้งต้นตัวอย่างตามโครงสร้างไฟล์ Excel จริง (Sheet: Lots)
-        const SAMPLE_DATA = [
-            {
-                id: '1', sku: 'SKU-1001', name: 'วิตามินซี 1000mg (60 เม็ด)', barcode: '8851234560011',
-                organization: 'MAIN_ORG', omsConsole: 'OMS-TH', warehouse: 'WH-BKK',
-                location: '3C-AP-01-03', lot: 'LOT-2601A', status: 'ปกติ',
-                totalQty: 50, reservedQty: 5, qty: 45,
-                firstReceived: '2026-01-10', daysInWh: 348, mfg: '2025-12-01', exp: '2027-06-30', expInDays: 188,
-                countedQty: 0, isCounted: false
-            },
-            {
-                id: '2', sku: 'SKU-1001', name: 'วิตามินซี 1000mg (60 เม็ด)', barcode: '8851234560011',
-                organization: 'MAIN_ORG', omsConsole: 'OMS-TH', warehouse: 'WH-BKK',
-                location: '3C-AP-01-03', lot: 'LOT-2508B', status: 'ปกติ',
-                totalQty: 20, reservedQty: 0, qty: 20,
-                firstReceived: '2025-09-01', daysInWh: 479, mfg: '2025-08-01', exp: '2027-01-20', expInDays: 27,
-                countedQty: 0, isCounted: false
-            },
-            {
-                id: '3', sku: 'SKU-1002', name: 'คอลลาเจน เปปไทด์ 200g', barcode: '8851234560028',
-                organization: 'MAIN_ORG', omsConsole: 'OMS-TH', warehouse: 'WH-BKK',
-                location: '3C-AP-01-03', lot: 'LOT-2603C', status: 'ปกติ',
-                totalQty: 30, reservedQty: 2, qty: 28,
-                firstReceived: '2026-03-15', daysInWh: 284, mfg: '2026-02-20', exp: '2028-02-20', expInDays: 423,
-                countedQty: 0, isCounted: false
-            },
-            {
-                id: '4', sku: 'SKU-2001', name: 'เซรั่มบำรุงผิวหน้า 30ml', barcode: '8851234560035',
-                organization: 'MAIN_ORG', omsConsole: 'OMS-TH', warehouse: 'WH-BKK',
-                location: '3C-AP-01-02', lot: 'LOT-2602X', status: 'ปกติ',
-                totalQty: 40, reservedQty: 0, qty: 40,
-                firstReceived: '2026-02-01', daysInWh: 326, mfg: '2026-01-10', exp: '2027-03-15', expInDays: 81,
-                countedQty: 0, isCounted: false
-            },
-            {
-                id: '5', sku: 'SKU-2002', name: 'ครีมกันแดด SPF50+ 50ml', barcode: '8851234560042',
-                organization: 'MAIN_ORG', omsConsole: 'OMS-TH', warehouse: 'WH-BKK',
-                location: 'INBOUND_Receipts03A', lot: 'LOT-2612Z', status: 'รอจัดเก็บ',
-                totalQty: 100, reservedQty: 0, qty: 100,
-                firstReceived: '2026-12-20', daysInWh: 4, mfg: '2026-11-30', exp: '2028-11-30', expInDays: 707,
-                countedQty: 0, isCounted: false
-            },
-        ];
-
         // State
         let items = [];
         let filteredItems = [];
@@ -640,6 +591,7 @@
         let lastScannedId = null;
         let pendingImportItems = [];
         let html5QrCode = null;
+        let cameraStart = null;
         let currentCameraTarget = null;
         let saveTimer = null;
 
@@ -649,7 +601,6 @@
         const pendingCounts = []; // scans made before the cloud is ready
         let cloudPushItemCountHandler = (...args) => { pendingCounts.push(args); return Promise.resolve(); };
         let cloudResetCountsHandler = null;
-        let cloudUserId = null;
         let currentCounterName = '';
 
         // DOM Elements
@@ -716,7 +667,6 @@
         const elSyncStatusBadge = document.getElementById('syncStatusBadge');
         const elSyncStatusDot = document.getElementById('syncStatusDot');
         const elSyncStatusText = document.getElementById('syncStatusText');
-        const elUserIdDisplay = document.getElementById('userIdDisplay');
         const elHeaderCounterName = document.getElementById('headerCounterName');
         const elBtnChangeCounterName = document.getElementById('btnChangeCounterName');
         const elCounterNameModal = document.getElementById('counterNameModal');
@@ -802,8 +752,7 @@
             } catch (err) {
                 console.warn('IndexedDB load fallback:', err);
             }
-            items = SAMPLE_DATA.map(i => ({ ...i }));
-            saveDataDebounced();
+            items = [];
         }
 
         function pushDataset(newRound) {
@@ -873,7 +822,7 @@
         function escapeHtml(text) {
             const div = document.createElement('div');
             div.textContent = text == null ? '' : String(text);
-            return div.innerHTML;
+            return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
         }
 
         function playBeep(type = 'success') {
@@ -1144,7 +1093,7 @@
             const loc = normalizeCode(locRaw);
             if (!loc) return;
             const locUpper = loc.toUpperCase();
-            const matched = items.filter(i => normalizeCode(i.location).toUpperCase() === locUpper);
+            const matched = items.filter(i => inBrand(i) && normalizeCode(i.location).toUpperCase() === locUpper);
             if (matched.length === 0) {
                 playBeep('error');
                 showToast(`ไม่พบสินค้าใน Location "${loc}"`, 'error');
@@ -1246,10 +1195,8 @@
                 it.note = existing ? `${existing} | ${noteText}` : noteText;
             }
             lastScannedId = it.id;
-            saveDataDebounced(false);
-            if (typeof cloudPushItemCountHandler === 'function') {
-                cloudPushItemCountHandler(it.id, addQty, currentCounterName, noteText).catch(err => console.warn('Item count sync failed:', err));
-            }
+            saveDataDebounced();
+            cloudPushItemCountHandler(it.id, addQty, currentCounterName, noteText).catch(err => console.warn('Item count sync failed:', err));
             playBeep('success');
             showToast(`+${addQty} ${it.name} [Lot: ${it.lot}] โดย ${currentCounterName}${noteText ? ' • บันทึก Note แล้ว' : ''}`, 'success');
             elScanBarcodeInput.value = '';
@@ -1346,7 +1293,7 @@
 
             const countedCount = locItems.filter(i => i.isCounted).length;
             const total = locItems.length;
-            const pct = total > 0 ? Math.round((countedCount / total) * 100) : 0;
+            const pct = total > 0 ? Math.floor((countedCount / total) * 100) : 0;
 
             elLocHeaderCode.textContent = activeLocation;
             elLocHeaderSub.textContent = `นับแล้ว ${countedCount} / ${total} แถว (Lot)`;
@@ -1517,7 +1464,7 @@
 
             html5QrCode = new Html5Qrcode('cameraReader');
             let handled = false;
-            html5QrCode.start(
+            cameraStart = html5QrCode.start(
                 { facingMode: 'environment' },
                 { fps: 10, qrbox: { width: 240, height: 140 } },
                 (decodedText) => {
@@ -1528,7 +1475,8 @@
                     else handleBarcodeScan(decodedText);
                 },
                 () => {}
-            ).then(() => {
+            );
+            cameraStart.then(() => {
                 elCameraStatusText.textContent = 'นำบาร์โค้ดหรือ QR Code มาไว้ในกรอบ';
             }).catch(() => {
                 elCameraStatusText.textContent = 'ไม่สามารถเปิดกล้องได้ กรุณาตรวจสอบสิทธิ์การเข้าถึงกล้อง';
@@ -1536,12 +1484,9 @@
         }
 
         function closeCameraScanner() {
-            if (html5QrCode) {
-                html5QrCode.stop().then(() => {
-                    html5QrCode.clear();
-                    html5QrCode = null;
-                }).catch(() => { html5QrCode = null; });
-            }
+            const scanner = html5QrCode;
+            html5QrCode = null;
+            if (scanner) cameraStart.then(() => scanner.stop()).then(() => scanner.clear()).catch(() => {});
             elCameraModal.classList.add('hidden');
             elCameraModal.classList.remove('flex');
         }
@@ -1624,19 +1569,19 @@
             const ws = XLSX.utils.json_to_sheet(rows);
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, 'StockCount');
-            XLSX.writeFile(wb, `lot-stock-count-${currentBrand ? currentBrand.replace(/[\\/:*?"<>|]/g, '_') + '-' : ''}${new Date().toISOString().slice(0, 10)}.xlsx`);
+            XLSX.writeFile(wb, `lot-stock-count-${currentBrand ? currentBrand.replace(/[\\/:*?"<>|]/g, '_') + '-' : ''}${new Date().toLocaleDateString('en-CA')}.xlsx`);
             showToast('ส่งออกไฟล์ Excel (.xlsx) เรียบร้อยแล้ว', 'success');
         }
 
         function downloadTemplateExcel() {
-            const sampleRows = SAMPLE_DATA.slice(0, 3).map(i => ({
-                'Brand': 'ตัวอย่างแบรนด์', 'SKU': i.sku, 'สินค้า': i.name, 'Barcode': i.barcode,
-                'Organization': i.organization, 'OMS Console': i.omsConsole, 'Warehouse': i.warehouse,
-                'Location': i.location, 'Lot': i.lot, 'สถานะ': i.status,
-                'คงเหลือรวม': i.totalQty, 'จอง(กำลังหยิบ)': i.reservedQty, 'คงเหลือ': i.qty,
-                'รับเข้าครั้งแรก': i.firstReceived, 'อยู่ในคลังมา (วัน)': i.daysInWh,
-                'MFG': i.mfg, 'EXP': i.exp, 'หมดอายุใน (วัน)': i.expInDays
-            }));
+            const sampleRows = [{
+                'Brand': 'ตัวอย่างแบรนด์', 'SKU': 'SKU-1001', 'สินค้า': 'สินค้าตัวอย่าง', 'Barcode': '8851234560011',
+                'Organization': '', 'OMS Console': '', 'Warehouse': '',
+                'Location': '3C-AP-01-03', 'Lot': 'LOT-001', 'สถานะ': 'ปกติ',
+                'คงเหลือรวม': 50, 'จอง(กำลังหยิบ)': 5, 'คงเหลือ': 45,
+                'รับเข้าครั้งแรก': '', 'อยู่ในคลังมา (วัน)': '',
+                'MFG': '2026-12-01', 'EXP': '2027-12-31', 'หมดอายุใน (วัน)': ''
+            }];
             const ws = XLSX.utils.json_to_sheet(sampleRows);
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, 'Lots');
@@ -1805,6 +1750,7 @@
             elResetModal.classList.remove('flex');
         });
         document.getElementById('btnResetZero').addEventListener('click', () => {
+            if (!cloudSyncEnabled) { showToast('ยังไม่เชื่อมต่อคลาวด์ จึงรีเซ็ตไม่ได้', 'error'); return; }
             if (!confirm('ล้างยอดนับและหมายเหตุของทุกคนในทีม ยืนยันหรือไม่?')) return;
             items.forEach(i => {
                 i.countedQty = 0;
@@ -1814,10 +1760,8 @@
                 i.note = '';
             });
             lastScannedId = null;
-            saveDataDebounced(false);
-            if (cloudSyncEnabled && typeof cloudResetCountsHandler === 'function') {
-                cloudResetCountsHandler().catch(err => console.warn('Reset counts sync failed:', err));
-            }
+            saveDataDebounced();
+            cloudResetCountsHandler().catch(err => console.warn('Reset counts sync failed:', err));
             updateStatsAndLocations();
             applyFilterAndRender(false);
             if (!elViewScan.classList.contains('hidden')) renderScanLocationItems();
@@ -1825,19 +1769,6 @@
             elResetModal.classList.remove('flex');
             showToast('รีเซ็ตยอดนับได้และหมายเหตุทั้งหมดแล้ว', 'info');
         });
-        document.getElementById('btnResetSample').addEventListener('click', () => {
-            if (!confirm('ข้อมูลของทุกคนในทีมจะถูกแทนด้วยข้อมูลตัวอย่าง ยืนยันหรือไม่?')) return;
-            items = SAMPLE_DATA.map(i => ({ ...i }));
-            resetActiveLocation();
-            saveDataDebounced();
-            pushDataset(true);
-            updateStatsAndLocations();
-            applyFilterAndRender(true);
-            elResetModal.classList.add('hidden');
-            elResetModal.classList.remove('flex');
-            showToast('คืนค่าข้อมูลตัวอย่างเริ่มต้นแล้ว', 'success');
-        });
-
         // Search & Filters
         let searchTimer = null;
         elSearchInput.addEventListener('input', (e) => {
@@ -1948,9 +1879,8 @@
 
         // Expose bridge for Real-time Cloud Sync module
         window.__CycleCountApp = {
-            getItems: () => items,
             applyRemoteState: (baseItems, counts) => {
-                if (Array.isArray(baseItems)) items = baseItems;
+                if (Array.isArray(baseItems)) items = baseItems.map(i => ({ countedQty: 0, isCounted: false, note: '', ...i }));
                 if (counts) {
                     items.forEach(i => {
                         const c = counts.get(i.id) || {};
@@ -1964,20 +1894,15 @@
                 updateStatsAndLocations();
                 if (!elViewScan.classList.contains('hidden')) renderScanLocationItems();
                 else applyFilterAndRender(false);
-                saveDataDebounced(false);
+                saveDataDebounced();
             },
-            enableCloudSync: (handlers, uid) => {
+            enableCloudSync: (handlers) => {
                 cloudSyncEnabled = true;
                 cloudPushHandler = handlers.pushFull;
                 cloudPushItemCountHandler = handlers.pushItemCount;
                 pendingCounts.splice(0).forEach(a => cloudPushItemCountHandler(...a).catch(console.warn));
                 cloudResetCountsHandler = handlers.resetCounts;
-                cloudUserId = uid;
                 setSyncStatus('online', 'ซิงก์เรียลไทม์พร้อมใช้งาน');
-                if (elUserIdDisplay && uid) {
-                    elUserIdDisplay.textContent = `รหัสผู้ใช้งาน (User ID): ${uid}`;
-                    elUserIdDisplay.classList.remove('hidden');
-                }
             },
             setSyncStatus
         };
@@ -1993,12 +1918,10 @@
         const MANUAL_FIREBASE_CONFIG = {
             apiKey: "AIzaSyCFU6Vgxtw3bOEOSVn6UiX6-9ByAPf1VV0",
             authDomain: "cyeclecount.firebaseapp.com",
-            databaseURL: "https://cyeclecount-default-rtdb.asia-southeast1.firebasedatabase.app",
             projectId: "cyeclecount",
             storageBucket: "cyeclecount.firebasestorage.app",
             messagingSenderId: "1011899862808",
             appId: "1:1011899862808:web:8789841d8f1ac88c45186d",
-            measurementId: "G-F0XC5YVWD9"
         };
 
         const CHUNK_SIZE = 500;
