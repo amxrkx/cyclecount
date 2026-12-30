@@ -1491,13 +1491,25 @@
             elCameraModal.classList.remove('hidden');
             elCameraModal.classList.add('flex');
 
-            html5QrCode = new Html5Qrcode('cameraReader');
+            const F = Html5QrcodeSupportedFormats;
+            html5QrCode = new Html5Qrcode('cameraReader', {
+                formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.CODE_93, F.ITF, F.QR_CODE, F.DATA_MATRIX],
+                experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+            });
+            const scanner = html5QrCode;
             let handled = false;
+            let lastRead = '';
             cameraStart = html5QrCode.start(
                 { facingMode: 'environment' },
-                { fps: 10, qrbox: { width: 240, height: 140 } },
+                {
+                    fps: 15,
+                    qrbox: (w, h) => ({ width: Math.floor(w * 0.9), height: Math.floor(Math.min(h * 0.6, w * 0.55)) }),
+                    videoConstraints: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }
+                },
                 (decodedText) => {
                     if (handled) return;
+                    // ต้องอ่านได้ค่าเดิม 2 ครั้งติดกัน กันอ่านเลขผิด
+                    if (decodedText !== lastRead) { lastRead = decodedText; return; }
                     handled = true;
                     closeCameraScanner();
                     if (currentCameraTarget === 'location') selectLocation(decodedText);
@@ -1506,6 +1518,14 @@
                 () => {}
             );
             cameraStart.then(() => {
+                // โฟกัสต่อเนื่องและซูม 2 เท่า (เฉพาะเครื่องที่รองรับ) จะได้ไม่ต้องจ่อใกล้จนภาพเบลอ
+                try {
+                    const caps = scanner.getRunningTrackCapabilities();
+                    const tune = {};
+                    if (caps.focusMode && caps.focusMode.includes('continuous')) tune.focusMode = 'continuous';
+                    if (caps.zoom) tune.zoom = Math.min(2, caps.zoom.max);
+                    if (Object.keys(tune).length) scanner.applyVideoConstraints({ advanced: [tune] }).catch(() => {});
+                } catch (e) {}
                 elCameraStatusText.textContent = 'นำบาร์โค้ดหรือ QR Code มาไว้ในกรอบ';
             }).catch(() => {
                 elCameraStatusText.textContent = 'ไม่สามารถเปิดกล้องได้ กรุณาตรวจสอบสิทธิ์การเข้าถึงกล้อง';
