@@ -134,7 +134,7 @@
         <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <div class="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-sm flex items-center justify-between">
                 <div>
-                    <p class="text-xs sm:text-sm font-medium text-slate-500">รายการทั้งหมด (แถว/Lot)</p>
+                    <p class="text-xs sm:text-sm font-medium text-slate-500">จำนวน SKU ทั้งหมด (ไม่ซ้ำ)</p>
                     <p id="statTotalRows" class="text-2xl sm:text-3xl font-bold text-slate-900 mt-1">0</p>
                 </div>
                 <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
@@ -164,11 +164,11 @@
 
             <div class="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-sm flex items-center justify-between">
                 <div>
-                    <p class="text-xs sm:text-sm font-medium text-slate-500">คงเหลือรวม / นับแล้ว</p>
+                    <p class="text-xs sm:text-sm font-medium text-slate-500">คงเหลือรวม (ทั้งหมด)</p>
                     <div class="flex items-baseline gap-1.5 mt-1 flex-wrap">
                         <p id="statTotalSysQty" class="text-2xl sm:text-3xl font-bold text-emerald-600">0</p>
-                        <span id="statCountedRows" class="text-xs font-semibold text-slate-500">(นับแล้ว 0 แถว)</span>
                     </div>
+                    <div id="statStatusQty" class="flex flex-wrap gap-1 mt-2"></div>
                 </div>
                 <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
                     <i class="fa-solid fa-cubes text-lg sm:text-xl"></i>
@@ -613,7 +613,6 @@
         const elStatTotalLocs = document.getElementById('statTotalLocs');
         const elStatUniqueBarcodes = document.getElementById('statUniqueBarcodes');
         const elStatTotalSysQty = document.getElementById('statTotalSysQty');
-        const elStatCountedRows = document.getElementById('statCountedRows');
 
         const elSearchInput = document.getElementById('searchInput');
         const elBtnClearSearch = document.getElementById('btnClearSearch');
@@ -930,7 +929,19 @@
                 if (it.isCounted) countedRows++;
             }
 
-            elStatTotalRows.textContent = shown.length.toLocaleString('th-TH');
+            elStatTotalRows.textContent = new Set(shown.map(i => normalizeCode(i.sku).toUpperCase()).filter(Boolean)).size.toLocaleString('th-TH');
+            // 3 สถานะหลักแสดงเสมอ (ไม่สนตัวพิมพ์เล็ก/ใหญ่) สถานะอื่นต่อท้าย
+            const statusQty = new Map(['Good', 'Defect', 'Quarantine'].map(s => [s.toLowerCase(), { label: s, qty: 0 }]));
+            shown.forEach(i => {
+                const label = normalizeCode(i.status) || 'ไม่ระบุสถานะ';
+                const key = label.toLowerCase();
+                if (!statusQty.has(key)) statusQty.set(key, { label, qty: 0 });
+                statusQty.get(key).qty += Number(i.qty) || 0;
+            });
+            const statusColors = { good: 'bg-emerald-50 text-emerald-700', defect: 'bg-rose-50 text-rose-700', quarantine: 'bg-amber-50 text-amber-800' };
+            document.getElementById('statStatusQty').innerHTML = [...statusQty]
+                .map(([key, s]) => `<span class="px-2 py-0.5 rounded-lg text-[11px] font-semibold ${statusColors[key] || 'bg-slate-100 text-slate-600'}">${escapeHtml(s.label)}: ${s.qty.toLocaleString('th-TH')}</span>`)
+                .join('');
             elStatTotalLocs.textContent = locSet.size.toLocaleString('th-TH');
             elStatUniqueBarcodes.textContent = bcSet.size.toLocaleString('th-TH');
             elStatTotalSysQty.textContent = totalSys.toLocaleString('th-TH');
@@ -942,7 +953,6 @@
             document.getElementById('progressBar').style.width = `${rowPct}%`;
             document.getElementById('progressText').textContent =
                 `นับแล้ว ${countedRows.toLocaleString('th-TH')} จาก ${shown.length.toLocaleString('th-TH')} แถว • ตามจำนวนชิ้น ${pct(doneQty, totalSys)}% (${doneQty.toLocaleString('th-TH')} / ${totalSys.toLocaleString('th-TH')})`;
-            elStatCountedRows.textContent = `(นับแล้ว ${countedRows.toLocaleString('th-TH')} แถว)`;
 
             const sortedLocs = [...locSet].sort();
             // จำกัด datalist/chips เพื่อความลื่นไหลหากมีหลายพัน Location
