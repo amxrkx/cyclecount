@@ -183,12 +183,14 @@
                 <div class="flex flex-col md:flex-row gap-3">
                     <div class="relative flex-1">
                         <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
-                        <input type="text" id="searchInput" placeholder="ค้นหาเร็ว: SKU, ชื่อสินค้า, Barcode, Location, Lot..."
+                        <input type="text" id="searchInput" placeholder="ค้นหาเร็ว: SKU, ชื่อสินค้า, Barcode, Location, Lot, สถานะ..."
                             class="w-full pl-10 pr-9 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none text-sm transition">
                         <button id="btnClearSearch" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600" title="ล้างคำค้นหา">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
                     </div>
+
+                    <select id="itemStatusFilter" aria-label="เลือกสถานะสินค้า" class="px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm"></select>
 
                     <div class="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0" id="statusFilters">
                         <button data-status="all" class="filter-btn shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-blue-600 text-white shadow-sm transition">
@@ -913,8 +915,23 @@
             if (!elViewScan.classList.contains('hidden')) renderScanLocationItems();
         });
 
+        let currentItemStatus = '';
+        function statusKey(i) { return (normalizeCode(i.status) || 'ไม่ระบุสถานะ').toLowerCase(); }
+        function renderStatusOptions() {
+            const sel = document.getElementById('itemStatusFilter');
+            const labels = new Map(items.filter(inBrand).map(i => [statusKey(i), normalizeCode(i.status) || 'ไม่ระบุสถานะ']));
+            if (!labels.has(currentItemStatus)) currentItemStatus = '';
+            sel.replaceChildren(new Option('ทุกสถานะ', ''), ...[...labels].sort().map(([key, label]) => new Option(label, key)));
+            sel.value = currentItemStatus;
+        }
+        document.getElementById('itemStatusFilter').addEventListener('change', e => {
+            currentItemStatus = e.target.value;
+            applyFilterAndRender(true);
+        });
+
         function updateStatsAndLocations() {
             renderBrandOptions();
+            renderStatusOptions();
             const shown = items.filter(inBrand);
             const locSet = new Set();
             const bcSet = new Set();
@@ -993,6 +1010,7 @@
 
             filteredItems = items.filter(it => {
                 if (!inBrand(it)) return false;
+                if (currentItemStatus && statusKey(it) !== currentItemStatus) return false;
                 if (currentStatus === 'counted' && !it.isCounted) return false;
                 if (currentStatus === 'uncounted' && it.isCounted) return false;
                 if (currentStatus === 'diff' && (!it.isCounted || (it.countedQty - it.qty) === 0)) return false;
@@ -1003,6 +1021,7 @@
                     (it.barcode || '').toLowerCase().includes(q) ||
                     (it.location || '').toLowerCase().includes(q) ||
                     (it.lot || '').toLowerCase().includes(q) ||
+                    (it.status || '').toLowerCase().includes(q) ||
                     (it.note || '').toLowerCase().includes(q)
                 );
             });
