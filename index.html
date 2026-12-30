@@ -548,6 +548,10 @@
                     <div class="font-semibold text-sm text-amber-900"><i class="fa-solid fa-0 mr-2"></i>รีเซ็ตยอดนับได้จริงทั้งหมดเป็น 0</div>
                     <div class="text-xs text-amber-700 mt-0.5">เก็บรายการสินค้า, Lot, EXP และยอดระบบเดิมไว้ครบ</div>
                 </button>
+                <button id="btnResetSample" type="button" style="touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none" class="w-full text-left p-3.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 transition">
+                    <div class="font-semibold text-sm text-rose-900"><i class="fa-solid fa-trash mr-2"></i>กดค้าง 3 วินาที: ลบข้อมูลทั้งหมด กลับไปข้อมูลตัวอย่าง</div>
+                    <div class="text-xs text-rose-700 mt-0.5">มีผลกับทุกเครื่องในทีม ส่งออก Excel เก็บไว้ก่อน</div>
+                </button>
             </div>
         </div>
     </div>
@@ -582,6 +586,14 @@
         const DB_VERSION = 1;
         const STORE_NAME = 'lots_store';
         const PAGE_SIZE = 50;
+
+        const SAMPLE_DATA = [
+            { id: 'sample-1', brand: 'ตัวอย่าง', sku: 'SKU-1001', name: 'วิตามินซี 1000mg (60 เม็ด)', barcode: '8851234560011', location: '3C-AP-01-03', lot: 'LOT-2701A', status: 'Good', qty: 45, totalQty: 45, exp: '2027-12-31', expInDays: '', countedQty: 0, isCounted: false, note: '' },
+            { id: 'sample-2', brand: 'ตัวอย่าง', sku: 'SKU-1001', name: 'วิตามินซี 1000mg (60 เม็ด)', barcode: '8851234560011', location: '3C-AP-01-03', lot: 'LOT-2608B', status: 'Good', qty: 20, totalQty: 20, exp: '2027-03-31', expInDays: '', countedQty: 0, isCounted: false, note: '' },
+            { id: 'sample-3', brand: 'ตัวอย่าง', sku: 'SKU-1002', name: 'คอลลาเจน เปปไทด์ 200g', barcode: '8851234560028', location: '3C-AP-01-03', lot: 'LOT-2603C', status: 'Defect', qty: 8, totalQty: 8, exp: '2028-02-20', expInDays: '', countedQty: 0, isCounted: false, note: '' },
+            { id: 'sample-4', brand: 'ตัวอย่าง', sku: 'SKU-2001', name: 'เซรั่มบำรุงผิวหน้า 30ml', barcode: '8851234560035', location: '3C-AP-01-02', lot: 'LOT-2602X', status: 'Good', qty: 40, totalQty: 40, exp: '2027-06-15', expInDays: '', countedQty: 0, isCounted: false, note: '' },
+            { id: 'sample-5', brand: 'ตัวอย่าง', sku: 'SKU-2002', name: 'ครีมกันแดด SPF50+ 50ml', barcode: '8851234560042', location: 'INBOUND-03A', lot: 'LOT-2612Z', status: 'Quarantine', qty: 100, totalQty: 100, exp: '2028-11-30', expInDays: '', countedQty: 0, isCounted: false, note: '' }
+        ];
 
         // State
         let items = [];
@@ -1818,6 +1830,47 @@
             elResetModal.classList.remove('flex');
             showToast('รีเซ็ตยอดนับได้และหมายเหตุทั้งหมดแล้ว', 'info');
         });
+        function deleteAllAndLoadSample() {
+            if (!cloudSyncEnabled) { showToast('ยังไม่เชื่อมต่อคลาวด์ จึงลบไม่ได้', 'error'); return; }
+            if (!confirm('ลบรายการสินค้าและยอดนับของทุกคนในทีม แล้วแทนด้วยข้อมูลตัวอย่าง ยืนยันหรือไม่?')) return;
+            items = SAMPLE_DATA.map(i => ({ ...i }));
+            resetActiveLocation();
+            saveDataDebounced();
+            pushDataset(true);
+            updateStatsAndLocations();
+            applyFilterAndRender(true);
+            elResetModal.classList.add('hidden');
+            elResetModal.classList.remove('flex');
+            showToast('กลับไปข้อมูลตัวอย่างแล้ว', 'success');
+        }
+
+        // ต้องกดค้าง 3 วินาที ปล่อยหรือเลื่อนออกก่อนถือว่ายกเลิก
+        (function () {
+            const btn = document.getElementById('btnResetSample');
+            const HOLD_MS = 3000;
+            let timer = null;
+            const cancel = () => {
+                clearTimeout(timer);
+                timer = null;
+                btn.style.transition = 'box-shadow 0.15s';
+                btn.style.boxShadow = 'inset 0 0 0 0 rgba(225,29,72,0.3)';
+            };
+            btn.addEventListener('pointerdown', e => {
+                if (e.button !== 0) return;
+                cancel();
+                void btn.offsetWidth;
+                btn.style.transition = `box-shadow ${HOLD_MS}ms linear`;
+                btn.style.boxShadow = `inset ${btn.offsetWidth}px 0 0 0 rgba(225,29,72,0.3)`;
+                timer = setTimeout(() => { cancel(); deleteAllAndLoadSample(); }, HOLD_MS);
+            });
+            ['pointerup', 'pointerleave', 'pointercancel'].forEach(n => btn.addEventListener(n, cancel));
+            btn.addEventListener('pointermove', e => {
+                const r = btn.getBoundingClientRect();
+                if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) cancel();
+            });
+            btn.addEventListener('contextmenu', e => e.preventDefault());
+        })();
+
         // Search & Filters
         let searchTimer = null;
         elSearchInput.addEventListener('input', (e) => {
